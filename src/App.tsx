@@ -24,6 +24,7 @@ import {
   finishCurrentChamber,
   getDicePoolForRoll,
   getTotalCombatDamage,
+  hasPlayerCombatDecision,
   hunterTrade,
   merchantTrade,
   nextCombatTurn,
@@ -38,6 +39,15 @@ import {
 import { DiceRollRequest, DiceRollResult, DieKind, GameState, HeroId, PotionId } from './game/types';
 
 const SAVE_KEY = 'rogueink_save_v1';
+const AUTO_RESOLVE_KEY = 'rogueink_auto_resolve_v1';
+
+function loadAutoResolvePref(): boolean {
+  try {
+    return localStorage.getItem(AUTO_RESOLVE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function loadSavedRun(): GameState | null {
   try {
@@ -45,6 +55,18 @@ function loadSavedRun(): GameState | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as GameState;
     if (parsed && parsed.screen === 'playing' && parsed.grid?.length === 3) {
+      // Backwards-compatible migration if a run was saved in legacy enemy_resolve phase
+      if (
+        parsed.encounter?.kind === 'combat' &&
+        parsed.encounter.subPhase === 'enemy_resolve'
+      ) {
+        parsed.encounter = {
+          ...parsed.encounter,
+          subPhase: 'awaiting_player_roll',
+          playerDice: [],
+          turnNumber: parsed.encounter.turnNumber + 1,
+        };
+      }
       return parsed;
     }
   } catch {
@@ -58,6 +80,7 @@ export const App: React.FC = () => {
   const [savedRun, setSavedRun] = useState<GameState | null>(() => loadSavedRun());
   const [selectedHero, setSelectedHero] = useState<HeroId>('crusader');
   const [muted, setMuted] = useState(false);
+  const [autoResolve, setAutoResolve] = useState<boolean>(() => loadAutoResolvePref());
   const [showDepthModal, setShowDepthModal] = useState(false);
   const [showLogModal, setShowLogModal] = useState(false);
   const [showMageSpells, setShowMageSpells] = useState(false);
@@ -331,7 +354,27 @@ export const App: React.FC = () => {
 
       const prev = stateRef.current;
       if (!prev) return;
-      const next = applyDiceResults(prev, result.results);
+      let next = applyDiceResults(prev, result.results);
+
+      // Avoid misleading "click 6 to explode" prompt when auto-applying (lethal or Auto mode)
+      if (
+        next.encounter?.kind === 'combat' &&
+        next.encounter.subPhase === 'player_resolve' &&
+        (autoResolve || !hasPlayerCombatDecision(next)) &&
+        next.encounter.playerDice.some((d) => d.pendingCrit)
+      ) {
+        const dmg =
+          getTotalCombatDamage(next.encounter.playerDice) +
+          (next.encounter.enemy.poisonedTurns ? 4 : 0);
+        const isKill = dmg >= next.encounter.enemy.hp;
+        next = {
+          ...next,
+          banner: isKill
+            ? { text: `¡Golpe letal (${dmg})!`, tone: 'crit' }
+            : { text: `Auto · ${dmg} de daño`, tone: 'crit' },
+        };
+      }
+
       setState(next);
 
       const hpLost = prev.hp - next.hp;
@@ -405,7 +448,15 @@ export const App: React.FC = () => {
         pushHeroPopup(`+${next.hp - prev.hp} HP`, 'heal');
       }
     },
-    [pushEnemyPopup, pushHeroPopup, scheduleFx, triggerEnemyLunge, triggerShake, triggerVignette]
+    [
+      autoResolve,
+      pushEnemyPopup,
+      pushHeroPopup,
+      scheduleFx,
+      triggerEnemyLunge,
+      triggerShake,
+      triggerVignette,
+    ]
   );
 
   // Execute a combat attack / offensive skill / offensive potion with hit & lethal-defeat juice
@@ -503,6 +554,39 @@ export const App: React.FC = () => {
       commit: confirmPlayerAttack,
     });
   }, [isResolvingBeat, runEnemyStrikeWithJuice]);
+
+  // Smart auto-apply in combat: runs automatically when there are no meaningful
+  // tactical decisions left (or whenever Auto mode is enabled to skip decisions).
+  const shouldAutoApplyAttack = useMemo(() => {
+    if (!state || state.screen !== 'playing' || isRolling || isResolvingBeat) return false;
+    const enc = state.encounter;
+    if (!enc || enc.kind !== 'combat' || enc.subPhase !== 'player_resolve') return false;
+    if (enc.rerollingDieId) return false;
+    if (autoResolve) return true;
+    return !hasPlayerCombatDecision(state);
+  }, [state, isRolling, isResolvingBeat, autoResolve]);
+
+  useEffect(() => {
+    if (!shouldAutoApplyAttack) return;
+    const timer = window.setTimeout(() => {
+      handleConfirmAttack();
+    }, 520);
+    return () => window.clearTimeout(timer);
+  }, [shouldAutoApplyAttack, handleConfirmAttack]);
+
+  const toggleAutoResolve = () => {
+    soundEngine.unlock();
+    soundEngine.playStep();
+    setAutoResolve((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(AUTO_RESOLVE_KEY, next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   // Crit explode & Feat single-die physical reroll
   const handleCritExplode = (dieId: string) => {
@@ -783,6 +867,7 @@ export const App: React.FC = () => {
     state.heroSkillsReady &&
     !isRolling &&
     !isResolvingBeat &&
+    !shouldAutoApplyAttack &&
     ((inCombat &&
       state.encounter?.kind === 'combat' &&
       state.encounter.subPhase !== 'victory_choice' &&
@@ -819,6 +904,20 @@ export const App: React.FC = () => {
             </button>
 
             <div className="hud-controls">
+              <button
+                type="button"
+                className={`auto-toggle-btn ${autoResolve ? 'is-on' : ''}`}
+                aria-pressed={autoResolve}
+                title={
+                  autoResolve
+                    ? 'Auto activo: omite Proezas, Puñalada y Críticos y aplica el daño al instante'
+                    : 'Resolución inteligente: solo pausa cuando hay decisiones útiles (toca para activar Auto)'
+                }
+                onClick={toggleAutoResolve}
+              >
+                <span className="auto-dot" aria-hidden="true" />
+                <span>Auto</span>
+              </button>
               <button
                 type="button"
                 className="icon-btn"
@@ -933,6 +1032,8 @@ export const App: React.FC = () => {
               state={state}
               isRolling={isRolling}
               isResolvingBeat={isResolvingBeat}
+              isAutoResolving={shouldAutoApplyAttack}
+              autoResolve={autoResolve}
               combatFx={combatFx}
               onTriggerRoll={() => handleTriggerRoll()}
               onCritExplode={handleCritExplode}
@@ -1055,6 +1156,7 @@ export const App: React.FC = () => {
             const usable =
               !isRolling &&
               !isResolvingBeat &&
+              !shouldAutoApplyAttack &&
               (pDef.category === 'offensive'
                 ? inCombat &&
                   state.encounter?.kind === 'combat' &&
@@ -1185,6 +1287,13 @@ export const App: React.FC = () => {
             canSwipeRoll={canRollNow}
             onSwipeRoll={(imp) => handleTriggerRoll(imp)}
             impactFlash={impactFlash}
+            hintText={
+              state.encounter?.kind === 'combat'
+                ? state.encounter.subPhase === 'awaiting_enemy_roll'
+                  ? 'Desliza o toca · Dado Negro (Contraataque)'
+                  : `Desliza o toca · Atacar (${state.rank} ${state.rank === 1 ? 'dado' : 'dados'})`
+                : 'Desliza o toca la bandeja para lanzar'
+            }
           />
         </section>
 

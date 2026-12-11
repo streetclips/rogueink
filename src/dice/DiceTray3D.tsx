@@ -18,6 +18,8 @@ interface DiceTray3DProps {
   canSwipeRoll: boolean;
   /** Visual flash feedback ('crit' | 'miss' | null) */
   impactFlash?: 'crit' | 'miss' | null;
+  /** Optional contextual prompt shown inside the tray when ready to roll */
+  hintText?: string;
 }
 
 interface ActiveDieBody {
@@ -63,6 +65,7 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
   onSwipeRoll,
   canSwipeRoll,
   impactFlash,
+  hintText,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const onRollSettledRef = useRef(onRollSettled);
@@ -539,7 +542,7 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
 
       {canSwipeRoll && (
         <div className="dice-tray-hint">
-          Desliza o toca la bandeja para lanzar
+          {hintText ?? 'Desliza o toca la bandeja para lanzar'}
         </div>
       )}
     </div>

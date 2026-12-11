@@ -434,7 +434,91 @@ body,
 
 .hud-controls {
   display: flex;
+  align-items: center;
   gap: 6px;
+}
+
+.auto-toggle-btn {
+  appearance: none;
+  height: 30px;
+  padding: 0 9px;
+  background: var(--parchment);
+  border: 1.8px solid var(--ink);
+  border-radius: 7px 4px 8px 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-note);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  box-shadow: 1px 2px 0 var(--ink);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.auto-toggle-btn:active {
+  transform: translate(1px, 1px);
+  box-shadow: none;
+}
+
+.auto-toggle-btn .auto-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.4px solid var(--ink);
+  background: transparent;
+  transition: background 0.14s ease;
+}
+
+.auto-toggle-btn.is-on {
+  background: var(--crimson);
+  color: #fbf3e3;
+  border-color: #1a120f;
+}
+
+.auto-toggle-btn.is-on .auto-dot {
+  background: #f5ce62;
+  border-color: #1a120f;
+}
+
+.auto-resolve-bar {
+  position: relative;
+  flex: 1;
+  height: 36px;
+  border: 2px solid var(--ink);
+  border-radius: 10px 4px 12px 5px / 5px 11px 4px 10px;
+  background: var(--parchment-mid);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.auto-resolve-fill {
+  position: absolute;
+  inset: 0;
+  background: rgba(158, 31, 27, 0.2);
+  transform-origin: left center;
+  animation: autoResolveSweep 0.52s linear forwards;
+}
+
+.auto-resolve-label {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-note);
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+@keyframes autoResolveSweep {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
 }
 
 .hud-stats-row {

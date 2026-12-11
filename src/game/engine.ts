@@ -708,6 +708,58 @@ export function getTotalCombatDamage(dice: RolledDie[]): number {
   return dice.reduce((sum, d) => sum + getDieTotalDamage(d), 0);
 }
 
+/**
+ * Determines whether the player has a meaningful tactical decision in `player_resolve`
+ * (exploding a 6, Rogue Backstab, free Armory reroll, or a useful Feat reroll).
+ * Returns false if the enemy is already defeated by current dice or no useful action exists.
+ */
+export function hasPlayerCombatDecision(state: GameState): boolean {
+  const enc = state.encounter;
+  if (!enc || enc.kind !== 'combat' || enc.subPhase !== 'player_resolve') return false;
+  if (enc.rerollingDieId) return false;
+
+  const rawDmg = getTotalCombatDamage(enc.playerDice);
+  const poisonBonus = enc.enemy.poisonedTurns ? 4 : 0;
+  const totalDmg = rawDmg + poisonBonus;
+
+  // Already lethal: never pause (even a pending 6 would only add fizzle risk!)
+  if (totalDmg >= enc.enemy.hp) return false;
+
+  // Exploding critical (6) ready
+  if (enc.playerDice.some((d) => d.pendingCrit)) return true;
+
+  // Rogue Backstab x2 available on any non-zero die
+  if (
+    state.heroId === 'rogue' &&
+    state.heroSkillsReady &&
+    enc.playerDice.some((d) => !d.backstabbed && getDieTotalDamage(d) > 0)
+  ) {
+    return true;
+  }
+
+  // Free Armory weapon reroll on any die scoring < 5
+  if (
+    state.weaponCharges > 0 &&
+    enc.playerDice.some((d) => !d.featUsed && !d.pendingCrit && getDieTotalDamage(d) < 5)
+  ) {
+    return true;
+  }
+
+  // Paid Feat reroll (1 XP or 2 HP) if a die is weak (<= 2 / miss) or could secure a kill this turn
+  const canPayFeat = state.xp >= 1 || state.hp > 2;
+  if (canPayFeat) {
+    const hasUsefulTarget = enc.playerDice.some((d) => {
+      if (d.featUsed || d.pendingCrit) return false;
+      const dmg = getDieTotalDamage(d);
+      if (dmg <= 2) return true;
+      return dmg < 5 && totalDmg - dmg + 6 >= enc.enemy.hp;
+    });
+    if (hasUsefulTarget) return true;
+  }
+
+  return false;
+}
+
 /** Resolve physics dice results into the game state */
 export function applyDiceResults(
   state: GameState,
@@ -942,8 +994,14 @@ export function applyDiceResults(
         ...next,
         encounter: {
           ...enc,
-          subPhase: 'enemy_resolve',
+          // Go straight to awaiting_player_roll so the player can throw their next attack
+          // immediately without an extra "Next Turn" button click.
+          subPhase: 'awaiting_player_roll',
+          playerDice: [],
           dungeonDie,
+          poisonDie: null,
+          curseDie: null,
+          turnNumber: enc.turnNumber + 1,
           enemyRolledDamage: taken,
           enemyMissed: missed,
           enemyPierced: pierced,

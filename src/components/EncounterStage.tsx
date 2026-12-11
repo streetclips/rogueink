@@ -18,6 +18,8 @@ interface EncounterStageProps {
   state: GameState;
   isRolling: boolean;
   isResolvingBeat: boolean;
+  isAutoResolving: boolean;
+  autoResolve: boolean;
   combatFx: CombatFxState;
   onTriggerRoll: () => void;
   onCritExplode: (dieId: string) => void;
@@ -51,6 +53,8 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
   state,
   isRolling,
   isResolvingBeat,
+  isAutoResolving,
+  autoResolve,
   combatFx,
   onTriggerRoll,
   onCritExplode,
@@ -103,7 +107,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
 
   if (!enc) return null;
 
-  const busy = isRolling || isResolvingBeat;
+  const busy = isRolling || isResolvingBeat || isAutoResolving;
 
   // 1. COMBAT ENCOUNTER
   if (enc.kind === 'combat') {
@@ -387,18 +391,41 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
             )}
 
             <div className="combat-action-row">
-              {hasPendingCrit ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="ink-btn ink-btn-crimson"
-                  onClick={() => {
-                    const critDie = enc.playerDice.find((d) => d.pendingCrit);
-                    if (critDie) onCritExplode(critDie.id);
-                  }}
-                >
-                  ¡Explotar Crítico (6)!
-                </button>
+              {isAutoResolving ? (
+                <div className="auto-resolve-bar" role="status" aria-live="polite">
+                  <span className="auto-resolve-fill" />
+                  <span className="auto-resolve-label">
+                    {autoResolve ? 'Auto · ' : ''}
+                    {totalDmg + (enemy.poisonedTurns ? 4 : 0) === 0
+                      ? 'Sin daño · Resolviendo…'
+                      : `Aplicando ${totalDmg + (enemy.poisonedTurns ? 4 : 0)} de daño…`}
+                  </span>
+                </div>
+              ) : hasPendingCrit ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="ink-btn ink-btn-crimson"
+                    onClick={() => {
+                      const critDie = enc.playerDice.find((d) => d.pendingCrit);
+                      if (critDie) onCritExplode(critDie.id);
+                    }}
+                  >
+                    ¡Explotar Crítico (6)!
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="ink-btn ink-btn-sm"
+                    onClick={() => {
+                      setSelectedFeatDieId(null);
+                      onConfirmAttack();
+                    }}
+                  >
+                    Aplicar {totalDmg + (enemy.poisonedTurns ? 4 : 0)}
+                  </button>
+                </>
               ) : (
                 <button
                   type="button"
