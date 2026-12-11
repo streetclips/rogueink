@@ -707,8 +707,30 @@ body,
     var(--ink) 0 4px,
     transparent 4px 7px
   );
-  opacity: 0.45;
+  opacity: 0.35;
   z-index: 0;
+  transition: opacity 0.25s ease, background 0.25s ease;
+}
+
+.corridor-h.is-traversed {
+  height: 5px;
+  margin-top: -2.5px;
+  opacity: 0.88;
+  background: linear-gradient(90deg, var(--ink), var(--crimson));
+  border-radius: 2px;
+}
+
+.corridor-h.is-available {
+  height: 5px;
+  margin-top: -2.5px;
+  opacity: 0.95;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--crimson) 0 5px,
+    transparent 5px 9px
+  );
+  background-size: 18px 100%;
+  animation: corridorMarchH 0.75s linear infinite;
 }
 
 .corridor-v {
@@ -723,8 +745,30 @@ body,
     var(--ink) 0 4px,
     transparent 4px 7px
   );
-  opacity: 0.45;
+  opacity: 0.35;
   z-index: 0;
+  transition: opacity 0.25s ease, background 0.25s ease;
+}
+
+.corridor-v.is-traversed {
+  width: 5px;
+  margin-left: -2.5px;
+  opacity: 0.88;
+  background: linear-gradient(180deg, var(--ink), var(--crimson));
+  border-radius: 2px;
+}
+
+.corridor-v.is-available {
+  width: 5px;
+  margin-left: -2.5px;
+  opacity: 0.95;
+  background: repeating-linear-gradient(
+    180deg,
+    var(--crimson) 0 5px,
+    transparent 5px 9px
+  );
+  background-size: 100% 18px;
+  animation: corridorMarchV 0.75s linear infinite;
 }
 
 .chamber-node {
@@ -819,15 +863,61 @@ body,
   color: var(--ink-soft);
 }
 
-.hero-pin {
+.hero-token-badge {
   position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 9px;
-  height: 9px;
+  top: -7px;
+  right: -6px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
-  background: var(--crimson);
-  border: 1.5px solid var(--ink);
+  background: var(--parchment);
+  box-shadow: 0 2px 0 var(--ink), 0 0 0 2px var(--crimson);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 4;
+  animation:
+    heroTokenDrop 0.34s cubic-bezier(0.2, 0.95, 0.32, 1.12),
+    heroTokenBob 2.6s 0.38s ease-in-out infinite;
+}
+
+.chamber-cleared-mark {
+  position: absolute;
+  top: 3px;
+  right: 5px;
+  font-family: var(--font-note);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--poison);
+  opacity: 0.85;
+}
+
+.chamber-node-enter {
+  animation: chamberBlueprintIn 0.28s cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+}
+
+.chamber-node.is-reachable.chamber-node-enter {
+  animation:
+    chamberBlueprintIn 0.28s cubic-bezier(0.2, 0.9, 0.3, 1) backwards,
+    pulseReach 1.5s 0.35s ease-in-out infinite;
+}
+
+.chamber-node.just-revealed {
+  animation: chamberFogLift 0.72s cubic-bezier(0.18, 0.9, 0.28, 1) both !important;
+}
+
+.chamber-node.just-revealed.is-reachable {
+  animation:
+    chamberFogLift 0.72s cubic-bezier(0.18, 0.9, 0.28, 1) both,
+    pulseReach 1.5s 0.75s ease-in-out infinite !important;
+}
+
+.stage-enter {
+  animation: stageInkReveal 0.24s cubic-bezier(0.2, 0.88, 0.3, 1);
+}
+
+.area-exit-enter {
+  animation: combatStampIn 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.06);
 }
 
 .area-exit-bar {
@@ -1197,6 +1287,7 @@ body,
   border-color: var(--ink);
   box-shadow: 1px 1px 0 var(--ink);
   font-weight: 700;
+  animation: hitRowStamp 0.36s cubic-bezier(0.2, 0.95, 0.3, 1.08);
 }
 
 .ledger-row.row-bad.is-hit {
@@ -1216,6 +1307,7 @@ body,
   flex-direction: column;
   gap: 7px;
   background: rgba(255, 250, 238, 0.78);
+  animation: combatStampIn 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.05);
 }
 
 .outcome-box p {
@@ -2642,4 +2734,91 @@ body,
   84% { transform: translate(-2px, 1.5px) rotate(-2deg); }
   90% { transform: translate(2px, 2.5px) rotate(2deg); }
   96% { transform: translate(-1px, 1px) rotate(-1deg); }
+}
+
+/* ========================
+   BLOCK 3: LIVING MAP & STAGE TRANSITIONS
+   ======================== */
+@keyframes stageInkReveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes chamberBlueprintIn {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes chamberFogLift {
+  0% {
+    opacity: 0.45;
+    transform: scale(0.9) rotateY(42deg);
+    box-shadow: 0 0 0 0 rgba(201, 147, 44, 0.7);
+    background: #dfd0b3;
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.06) rotateY(0deg);
+    box-shadow: 0 0 18px 2px rgba(201, 147, 44, 0.55);
+    background: #fbf1d4;
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotateY(0deg);
+  }
+}
+
+@keyframes heroTokenDrop {
+  0% {
+    opacity: 0;
+    transform: translateY(-12px) scale(1.25);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(2px) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes heroTokenBob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2.5px); }
+}
+
+@keyframes corridorMarchH {
+  from { background-position: 0 0; }
+  to { background-position: 18px 0; }
+}
+
+@keyframes corridorMarchV {
+  from { background-position: 0 0; }
+  to { background-position: 0 18px; }
+}
+
+@keyframes hitRowStamp {
+  0% {
+    transform: scale(0.96);
+    background: #fce7a2;
+  }
+  45% {
+    transform: scale(1.025);
+  }
+  100% {
+    transform: scale(1);
+  }
 }

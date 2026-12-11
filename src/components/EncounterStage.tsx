@@ -137,7 +137,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
         : '';
 
     return (
-      <div className="encounter-stage encounter-enter">
+      <div className="encounter-stage stage-enter">
         <div
           key={enemy.id}
           className={[
@@ -522,7 +522,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
       enc.guaranteedGoldAwarded ?? (state.dangersClearedInArea > 0 ? 2 : 1);
 
     return (
-      <div className="encounter-stage">
+      <div className="encounter-stage stage-enter">
         <div className="scene-header">
           <div className="scene-art-compact">
             <ChamberIllustration type={enc.chamberType} variant={enc.variant} />
@@ -750,7 +750,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
   if (enc.kind === 'shrine') {
     const shrineFinal = enc.dungeonDie?.effectiveValue ?? null;
     return (
-      <div className="encounter-stage">
+      <div className="encounter-stage stage-enter">
         <div className="scene-header">
           <div className="scene-art-compact">
             <ChamberIllustration type="shrine" />
@@ -820,7 +820,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
   // 4. BONFIRE
   if (enc.kind === 'bonfire') {
     return (
-      <div className="encounter-stage">
+      <div className="encounter-stage stage-enter">
         <div className="scene-header">
           <div className="scene-art-compact">
             <ChamberIllustration type="bonfire" />
@@ -872,7 +872,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
   // 5. HERMIT
   if (enc.kind === 'hermit') {
     return (
-      <div className="encounter-stage">
+      <div className="encounter-stage stage-enter">
         <div className="scene-header">
           <div className="scene-art-compact">
             <ChamberIllustration type="hermit" />
@@ -950,7 +950,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
   // 6. CROW
   if (enc.kind === 'crow') {
     return (
-      <div className="encounter-stage">
+      <div className="encounter-stage stage-enter">
         <div className="scene-header">
           <div className="scene-art-compact">
             <ChamberIllustration type="crow" />
@@ -996,7 +996,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
   // 7. MERCHANT
   if (enc.kind === 'merchant') {
     return (
-      <div className="encounter-stage">
+      <div className="encounter-stage stage-enter">
         <div className="scene-header">
           <div className="scene-art-compact">
             <ChamberIllustration type="merchant" />
@@ -1089,7 +1089,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
   const rationCost = state.floor;
   const mealCost = Math.max(2, state.floor + 1);
   return (
-    <div className="encounter-stage">
+    <div className="encounter-stage stage-enter">
       <div className="scene-header">
         <div className="scene-art-compact">
           <ChamberIllustration type="hunter" />
