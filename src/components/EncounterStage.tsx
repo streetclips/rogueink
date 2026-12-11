@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ALL_POTION_IDS,
   ARMORY_SUCCESS_TABLE,
@@ -11,11 +11,14 @@ import {
 } from '../game/data';
 import { getDieTotalDamage, getTotalCombatDamage } from '../game/engine';
 import { GameState, PotionId, RolledDie } from '../game/types';
+import { CombatFxState, EnemyStatusOverlay, EnemyStrikeOverlay } from './CombatVfx';
 import { ChamberIllustration, InkIcon } from './InkArt';
 
 interface EncounterStageProps {
   state: GameState;
   isRolling: boolean;
+  isResolvingBeat: boolean;
+  combatFx: CombatFxState;
   onTriggerRoll: () => void;
   onCritExplode: (dieId: string) => void;
   onFeatReroll: (dieId: string, payment: 'weapon' | 'xp' | 'hp') => void;
@@ -47,6 +50,8 @@ interface EncounterStageProps {
 export const EncounterStage: React.FC<EncounterStageProps> = ({
   state,
   isRolling,
+  isResolvingBeat,
+  combatFx,
   onTriggerRoll,
   onCritExplode,
   onFeatReroll,
@@ -65,28 +70,133 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
 }) => {
   const [selectedFeatDieId, setSelectedFeatDieId] = useState<string | null>(null);
   const enc = state.encounter;
+
+  // Delayed "damage chunk" HP trail for the enemy health bar
+  const enemyId = enc?.kind === 'combat' ? enc.enemy.id : null;
+  const enemyMaxHp = enc?.kind === 'combat' ? enc.enemy.maxHp : 1;
+  const displayedEnemyHp =
+    enc?.kind === 'combat'
+      ? combatFx.enemyDefeated || enc.subPhase === 'victory_choice'
+        ? 0
+        : enc.enemy.hp
+      : 0;
+  const targetHpPct = Math.max(0, Math.min(100, (displayedEnemyHp / enemyMaxHp) * 100));
+  const [trailHpPct, setTrailHpPct] = useState(targetHpPct);
+
+  // Snap trail immediately when a new enemy enters
+  useEffect(() => {
+    setTrailHpPct(targetHpPct);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enemyId]);
+
+  // Drain trail smoothly after a brief dramatic pause when HP drops
+  useEffect(() => {
+    if (targetHpPct >= trailHpPct) {
+      setTrailHpPct(targetHpPct);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setTrailHpPct(targetHpPct);
+    }, 260);
+    return () => clearTimeout(timer);
+  }, [targetHpPct, trailHpPct]);
+
   if (!enc) return null;
+
+  const busy = isRolling || isResolvingBeat;
 
   // 1. COMBAT ENCOUNTER
   if (enc.kind === 'combat') {
     const enemy = enc.enemy;
-    const hpPct = Math.max(0, Math.min(100, (enemy.hp / enemy.maxHp) * 100));
+    const hpPct = targetHpPct;
+    const isDefeatedVisual = combatFx.enemyDefeated || enc.subPhase === 'victory_choice';
     const hasPendingCrit = enc.playerDice.some((d) => d.pendingCrit);
     const totalDmg = getTotalCombatDamage(enc.playerDice);
     const selectedDie: RolledDie | undefined = enc.playerDice.find(
       (d) => d.id === selectedFeatDieId
     );
+    const hitAnimClass =
+      combatFx.enemyHitKey > 0 && combatFx.enemyHitStyle
+        ? combatFx.enemyHitStyle === 'crit' || combatFx.enemyHitStyle === 'fire'
+          ? 'anim-enemy-hit-heavy'
+          : combatFx.enemyHitStyle === 'miss'
+            ? 'anim-enemy-dodge'
+            : 'anim-enemy-hit'
+        : '';
+    const lungeAnimClass =
+      combatFx.enemyLungeKey > 0 && combatFx.enemyLungeResult
+        ? combatFx.enemyLungeResult === 'miss'
+          ? 'anim-enemy-whiff'
+          : combatFx.enemyLungeResult === 'pierce'
+            ? 'anim-enemy-lunge-heavy'
+            : 'anim-enemy-lunge'
+        : '';
 
     return (
-      <div className="encounter-stage">
-        <div className="combat-header">
-          <div className="combat-art-mini">
-            <ChamberIllustration
-              type={enemy.isBoss ? 'boss' : 'monster'}
-              bossId={enemy.bossId}
-              enemyName={enemy.name}
+      <div className="encounter-stage encounter-enter">
+        <div
+          key={enemy.id}
+          className={[
+            'combat-header',
+            'combat-header-enter',
+            enemy.isBoss ? 'is-boss-header' : '',
+            enemy.phase === 2 ? 'is-phase2' : '',
+            enemy.poisonedTurns ? 'has-poison-aura' : '',
+            enemy.frozenThisTurn ? 'has-frost-aura' : '',
+            isDefeatedVisual ? 'is-defeated' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        >
+          {/* Floating combat damage / status numbers */}
+          {combatFx.enemyPopups.length > 0 && (
+            <div className="vfx-popup-layer" aria-hidden="true">
+              {combatFx.enemyPopups.map((p) => (
+                <span
+                  key={p.id}
+                  className={`vfx-float-num tone-${p.tone}`}
+                  style={{
+                    left: `${p.offsetX ?? 50}%`,
+                    top: `${p.offsetY ?? 26}%`,
+                  }}
+                >
+                  {p.text}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div
+            className={[
+              'combat-art-mini',
+              enemy.frozenThisTurn && !isDefeatedVisual ? 'art-frozen' : '',
+              enemy.poisonedTurns && !isDefeatedVisual ? 'art-poisoned' : '',
+              isDefeatedVisual ? 'art-defeated' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          >
+            <div key={`lunge-${combatFx.enemyLungeKey}`} className={`combat-art-motion ${lungeAnimClass}`}>
+              <div key={`hit-${combatFx.enemyHitKey}`} className={`combat-art-motion ${hitAnimClass}`}>
+                <ChamberIllustration
+                  type={enemy.isBoss ? 'boss' : 'monster'}
+                  bossId={enemy.bossId}
+                  enemyName={enemy.name}
+                />
+              </div>
+            </div>
+
+            <EnemyStatusOverlay
+              poisoned={enemy.poisonedTurns}
+              frozen={enemy.frozenThisTurn}
+              defeated={isDefeatedVisual}
+            />
+            <EnemyStrikeOverlay
+              hitKey={combatFx.enemyHitKey}
+              style={combatFx.enemyHitStyle}
             />
           </div>
+
           <div className="combat-enemy-meta">
             <div className="enemy-title-row">
               <h3>{enemy.name}</h3>
@@ -95,10 +205,14 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
               </span>
             </div>
             <p className="enemy-subtitle">{enemy.subtitle}</p>
-            <div className="ink-hp-bar">
+            <div
+              key={`hpbar-${combatFx.enemyHitKey}`}
+              className={`ink-hp-bar ${combatFx.enemyHitKey > 0 && combatFx.enemyHitStyle !== 'miss' ? 'hp-bar-jolt' : ''}`}
+            >
+              <div className="ink-hp-trail" style={{ width: `${trailHpPct}%` }} />
               <div className="ink-hp-fill" style={{ width: `${hpPct}%` }} />
               <span className="ink-hp-label">
-                HP {enemy.hp} / {enemy.maxHp}
+                HP {displayedEnemyHp} / {enemy.maxHp}
               </span>
             </div>
             <div className="enemy-tags">
@@ -106,7 +220,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
                 <span className="ink-tag tag-poison">Veneno (−4/turno)</span>
               )}
               {enemy.frozenThisTurn && (
-                <span className="ink-tag tag-good">Congelado</span>
+                <span className="ink-tag tag-frost">Congelado</span>
               )}
               <span className="ink-tag">
                 Botín:{' '}
@@ -141,14 +255,15 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
         {enc.subPhase === 'player_resolve' && enc.playerDice.length > 0 && (
           <div className="rolled-dice-panel">
             <div className="rolled-dice-chips">
-              {enc.playerDice.map((d) => {
+              {enc.playerDice.map((d, idx) => {
                 const dmg = getDieTotalDamage(d);
                 const isSelected = selectedFeatDieId === d.id;
                 return (
                   <button
-                    key={d.id}
+                    key={`${d.id}-${d.face}-${d.critBank}-${d.backstabbed ? 1 : 0}`}
                     type="button"
-                    disabled={isRolling}
+                    disabled={busy}
+                    style={{ animationDelay: `${idx * 55}ms` }}
                     onClick={() => {
                       if (d.pendingCrit) {
                         setSelectedFeatDieId(null);
@@ -159,6 +274,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
                     }}
                     className={[
                       'die-chip',
+                      'die-chip-pop',
                       d.pendingCrit ? 'chip-crit' : '',
                       d.critFizzled || (d.face === 1 && d.critBank === 0) ? 'chip-miss' : '',
                       d.backstabbed ? 'chip-boost' : '',
@@ -185,7 +301,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
 
               {enc.poisonDie && (
                 <div
-                  className={`die-chip chip-poison ${enc.poisonDie.triggered ? 'is-triggered' : ''}`}
+                  className={`die-chip die-chip-pop chip-poison ${enc.poisonDie.triggered ? 'is-triggered' : ''}`}
                 >
                   <InkIcon name="poison" size={16} />
                   <span className="chip-hint">
@@ -196,7 +312,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
 
               {enc.curseDie && (
                 <div
-                  className={`die-chip chip-curse ${enc.curseDie.triggered ? 'is-triggered' : ''}`}
+                  className={`die-chip die-chip-pop chip-curse ${enc.curseDie.triggered ? 'is-triggered' : ''}`}
                 >
                   <InkIcon name="curse" size={16} />
                   <span className="chip-hint">
@@ -214,6 +330,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
                   {!selectedDie.featUsed && state.weaponCharges > 0 && (
                     <button
                       type="button"
+                      disabled={busy}
                       className="ink-btn ink-btn-sm ink-btn-gold"
                       onClick={() => {
                         setSelectedFeatDieId(null);
@@ -226,6 +343,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
                   {!selectedDie.featUsed && state.xp >= 1 && (
                     <button
                       type="button"
+                      disabled={busy}
                       className="ink-btn ink-btn-sm"
                       onClick={() => {
                         setSelectedFeatDieId(null);
@@ -238,6 +356,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
                   {!selectedDie.featUsed && state.hp > 2 && (
                     <button
                       type="button"
+                      disabled={busy}
                       className="ink-btn ink-btn-sm ink-btn-crimson"
                       onClick={() => {
                         setSelectedFeatDieId(null);
@@ -253,6 +372,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
                     getDieTotalDamage(selectedDie) > 0 && (
                       <button
                         type="button"
+                        disabled={busy}
                         className="ink-btn ink-btn-sm ink-btn-gold"
                         onClick={() => {
                           setSelectedFeatDieId(null);
@@ -270,7 +390,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
               {hasPendingCrit ? (
                 <button
                   type="button"
-                  disabled={isRolling}
+                  disabled={busy}
                   className="ink-btn ink-btn-crimson"
                   onClick={() => {
                     const critDie = enc.playerDice.find((d) => d.pendingCrit);
@@ -282,7 +402,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
               ) : (
                 <button
                   type="button"
-                  disabled={isRolling}
+                  disabled={busy}
                   className="ink-btn ink-btn-crimson"
                   onClick={() => {
                     setSelectedFeatDieId(null);
@@ -300,7 +420,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
           <div className="combat-action-row">
             <button
               type="button"
-              disabled={isRolling}
+              disabled={busy}
               className="ink-btn ink-btn-crimson"
               onClick={onTriggerRoll}
             >
@@ -313,7 +433,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
           <div className="combat-action-row">
             <button
               type="button"
-              disabled={isRolling}
+              disabled={busy}
               className="ink-btn ink-btn-dark"
               onClick={onTriggerRoll}
             >
@@ -326,6 +446,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
           <div className="combat-action-row">
             <button
               type="button"
+              disabled={busy}
               className="ink-btn"
               onClick={onNextCombatTurn}
             >
@@ -338,6 +459,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
           <div className="choice-grid">
             <button
               type="button"
+              disabled={busy}
               className="ink-btn"
               onClick={() => onBossTrophy('armor')}
             >
@@ -345,6 +467,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
             </button>
             <button
               type="button"
+              disabled={busy}
               className="ink-btn"
               onClick={() => onBossTrophy('heal')}
             >
@@ -352,6 +475,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
             </button>
             <button
               type="button"
+              disabled={busy}
               className="ink-btn ink-btn-gold"
               onClick={() => onBossTrophy('potion')}
             >

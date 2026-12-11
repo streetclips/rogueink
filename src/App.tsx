@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { soundEngine } from './audio/soundEngine';
+import {
+  CombatFxState,
+  EnemyHitStyle,
+  FloatingTextItem,
+  INITIAL_COMBAT_FX,
+} from './components/CombatVfx';
 import { DungeonMap } from './components/DungeonMap';
 import { EncounterStage } from './components/EncounterStage';
 import { HeroPortrait, InkIcon } from './components/InkArt';
@@ -17,6 +23,7 @@ import {
   enterChamber,
   finishCurrentChamber,
   getDicePoolForRoll,
+  getTotalCombatDamage,
   hunterTrade,
   merchantTrade,
   nextCombatTurn,
@@ -56,8 +63,145 @@ export const App: React.FC = () => {
   const [showMageSpells, setShowMageSpells] = useState(false);
   const [rollRequest, setRollRequest] = useState<DiceRollRequest | null>(null);
   const [isRolling, setIsRolling] = useState(false);
+  const [isResolvingBeat, setIsResolvingBeat] = useState(false);
   const [impactFlash, setImpactFlash] = useState<'crit' | 'miss' | null>(null);
+  const [combatFx, setCombatFx] = useState<CombatFxState>(INITIAL_COMBAT_FX);
+  const [shakeClass, setShakeClass] = useState<'' | 'shake-light' | 'shake-heavy'>('');
+  const [hpChipFlash, setHpChipFlash] = useState<'' | 'flash-dmg' | 'flash-heal'>('');
   const rollIdCounter = useRef(1);
+  const fxIdCounter = useRef(1);
+  const stateRef = useRef<GameState | null>(state);
+  stateRef.current = state;
+  const timersRef = useRef<number[]>([]);
+
+  const scheduleFx = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      timersRef.current = timersRef.current.filter((t) => t !== id);
+      fn();
+    }, ms);
+    timersRef.current.push(id);
+    return id;
+  }, []);
+
+  const clearAllFxTimers = useCallback(() => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+  }, []);
+
+  useEffect(() => clearAllFxTimers, [clearAllFxTimers]);
+
+  const resetCombatFx = useCallback(() => {
+    setCombatFx(INITIAL_COMBAT_FX);
+    setIsResolvingBeat(false);
+    setShakeClass('');
+    setHpChipFlash('');
+  }, []);
+
+  const triggerShake = useCallback(
+    (heavy: boolean) => {
+      setShakeClass('');
+      window.requestAnimationFrame(() => {
+        setShakeClass(heavy ? 'shake-heavy' : 'shake-light');
+      });
+      scheduleFx(() => setShakeClass(''), heavy ? 380 : 280);
+    },
+    [scheduleFx]
+  );
+
+  const triggerVignette = useCallback(
+    (kind: 'damage' | 'pierce' | 'poison' | 'heal' | 'block') => {
+      const key = fxIdCounter.current++;
+      setCombatFx((prev) => ({ ...prev, screenVignette: { key, kind } }));
+      scheduleFx(() => {
+        setCombatFx((prev) =>
+          prev.screenVignette?.key === key ? { ...prev, screenVignette: null } : prev
+        );
+      }, 650);
+    },
+    [scheduleFx]
+  );
+
+  const pushEnemyPopup = useCallback(
+    (
+      text: string,
+      tone: FloatingTextItem['tone'],
+      offsetX = 48,
+      offsetY = 26,
+      delayMs = 0
+    ) => {
+      const spawn = () => {
+        const id = fxIdCounter.current++;
+        setCombatFx((prev) => ({
+          ...prev,
+          enemyPopups: [...prev.enemyPopups, { id, text, tone, offsetX, offsetY }],
+        }));
+        scheduleFx(() => {
+          setCombatFx((prev) => ({
+            ...prev,
+            enemyPopups: prev.enemyPopups.filter((p) => p.id !== id),
+          }));
+        }, 950);
+      };
+      if (delayMs > 0) scheduleFx(spawn, delayMs);
+      else spawn();
+    },
+    [scheduleFx]
+  );
+
+  const pushHeroPopup = useCallback(
+    (text: string, tone: FloatingTextItem['tone'], delayMs = 0) => {
+      const spawn = () => {
+        const id = fxIdCounter.current++;
+        setCombatFx((prev) => ({
+          ...prev,
+          heroPopups: [...prev.heroPopups, { id, text, tone }],
+        }));
+        if (tone === 'enemy_dmg' || tone === 'poison') {
+          setHpChipFlash('flash-dmg');
+          scheduleFx(() => setHpChipFlash(''), 420);
+        } else if (tone === 'heal') {
+          setHpChipFlash('flash-heal');
+          scheduleFx(() => setHpChipFlash(''), 460);
+        }
+        scheduleFx(() => {
+          setCombatFx((prev) => ({
+            ...prev,
+            heroPopups: prev.heroPopups.filter((p) => p.id !== id),
+          }));
+        }, 980);
+      };
+      if (delayMs > 0) scheduleFx(spawn, delayMs);
+      else spawn();
+    },
+    [scheduleFx]
+  );
+
+  const triggerEnemyHit = useCallback(
+    (style: EnemyHitStyle) => {
+      const key = fxIdCounter.current++;
+      setCombatFx((prev) => ({
+        ...prev,
+        enemyHitKey: key,
+        enemyHitStyle: style,
+      }));
+      if (style === 'crit' || style === 'fire' || style === 'stun') {
+        triggerShake(style === 'crit');
+      }
+    },
+    [triggerShake]
+  );
+
+  const triggerEnemyLunge = useCallback(
+    (result: 'hit' | 'pierce' | 'miss' | 'block') => {
+      const key = fxIdCounter.current++;
+      setCombatFx((prev) => ({
+        ...prev,
+        enemyLungeKey: key,
+        enemyLungeResult: result,
+      }));
+    },
+    []
+  );
 
   // Auto-save active run
   useEffect(() => {
@@ -103,7 +247,7 @@ export const App: React.FC = () => {
 
   // Determine whether player can swipe/roll right now
   const canRollNow = useMemo(() => {
-    if (!state || state.screen !== 'playing' || isRolling) return false;
+    if (!state || state.screen !== 'playing' || isRolling || isResolvingBeat) return false;
     const enc = state.encounter;
     if (!enc) return false;
     if (enc.kind === 'combat') {
@@ -116,7 +260,7 @@ export const App: React.FC = () => {
       return enc.step === 'ready';
     }
     return false;
-  }, [state, isRolling]);
+  }, [state, isRolling, isResolvingBeat]);
 
   const handleTriggerRoll = useCallback(
     (impulse?: { x: number; y: number }) => {
@@ -168,29 +312,197 @@ export const App: React.FC = () => {
   }, [canRollNow, handleTriggerRoll]);
 
   // Handle settled physics dice results
-  const handleRollSettled = useCallback((result: DiceRollResult) => {
-    setIsRolling(false);
-    const hasCrit = result.results.some((r) => r.kind === 'character' && r.face === 6);
-    const allMiss =
-      result.results.some((r) => r.kind === 'character') &&
-      result.results
-        .filter((r) => r.kind === 'character')
-        .every((r) => r.face === 1);
-    if (hasCrit) {
-      setImpactFlash('crit');
-      setTimeout(() => setImpactFlash(null), 650);
-    } else if (allMiss) {
-      setImpactFlash('miss');
-      setTimeout(() => setImpactFlash(null), 550);
+  const handleRollSettled = useCallback(
+    (result: DiceRollResult) => {
+      setIsRolling(false);
+      const hasCrit = result.results.some((r) => r.kind === 'character' && r.face === 6);
+      const allMiss =
+        result.results.some((r) => r.kind === 'character') &&
+        result.results
+          .filter((r) => r.kind === 'character')
+          .every((r) => r.face === 1);
+      if (hasCrit) {
+        setImpactFlash('crit');
+        scheduleFx(() => setImpactFlash(null), 650);
+      } else if (allMiss) {
+        setImpactFlash('miss');
+        scheduleFx(() => setImpactFlash(null), 550);
+      }
+
+      const prev = stateRef.current;
+      if (!prev) return;
+      const next = applyDiceResults(prev, result.results);
+      setState(next);
+
+      const hpLost = prev.hp - next.hp;
+      const prevEnc = prev.encounter;
+      const nextEnc = next.encounter;
+
+      // Reset stale hit/lunge keys if a room (e.g. Tomb ghost ambush) transitions into combat
+      if (prevEnc?.kind !== 'combat' && nextEnc?.kind === 'combat') {
+        setCombatFx((c) => ({
+          ...c,
+          enemyHitKey: 0,
+          enemyHitStyle: null,
+          enemyLungeKey: 0,
+          enemyLungeResult: null,
+          enemyDefeated: false,
+        }));
+      }
+
+      // Enemy counterattack visual & audio juice
+      if (
+        prevEnc?.kind === 'combat' &&
+        (prevEnc.subPhase === 'rolling_enemy' || prevEnc.subPhase === 'awaiting_enemy_roll')
+      ) {
+        const face = result.results.find((r) => r.kind === 'dungeon')?.face ?? 3;
+        if (face === 1) {
+          soundEngine.playShieldBlock();
+          triggerEnemyLunge('miss');
+          pushEnemyPopup('¡FALLA!', 'miss', 42, 54);
+        } else if (face === 6) {
+          soundEngine.playDamage();
+          triggerEnemyLunge('pierce');
+          triggerShake(true);
+          triggerVignette('pierce');
+          pushHeroPopup(`¡PERFORANTE! −${hpLost} HP`, 'enemy_dmg');
+        } else if (hpLost <= 0) {
+          soundEngine.playShieldBlock();
+          triggerEnemyLunge('block');
+          triggerVignette('block');
+          pushHeroPopup('¡BLOQUEADO!', 'block');
+        } else {
+          soundEngine.playDamage();
+          triggerEnemyLunge('hit');
+          triggerShake(false);
+          triggerVignette('damage');
+          pushHeroPopup(`−${hpLost} HP`, 'enemy_dmg');
+        }
+        return;
+      }
+
+      // Poison die drip during player combat roll
+      if (
+        prevEnc?.kind === 'combat' &&
+        nextEnc?.kind === 'combat' &&
+        nextEnc.poisonDie?.triggered &&
+        hpLost > 0
+      ) {
+        soundEngine.playDamage();
+        triggerVignette('poison');
+        pushHeroPopup(`−${hpLost} HP Veneno`, 'poison');
+        return;
+      }
+
+      // Non-combat HP loss (trap / tomb / shrine)
+      if (hpLost > 0) {
+        soundEngine.playDamage();
+        triggerShake(false);
+        triggerVignette('damage');
+        pushHeroPopup(`−${hpLost} HP`, 'enemy_dmg');
+      } else if (next.hp > prev.hp) {
+        triggerVignette('heal');
+        pushHeroPopup(`+${next.hp - prev.hp} HP`, 'heal');
+      }
+    },
+    [pushEnemyPopup, pushHeroPopup, scheduleFx, triggerEnemyLunge, triggerShake, triggerVignette]
+  );
+
+  // Execute a combat attack / offensive skill / offensive potion with hit & lethal-defeat juice
+  const runEnemyStrikeWithJuice = useCallback(
+    (opts: {
+      style: EnemyHitStyle;
+      primaryPopup: { text: string; tone: FloatingTextItem['tone'] };
+      secondaryPopup?: { text: string; tone: FloatingTextItem['tone'] };
+      incomingDamage: number;
+      sound: 'slash' | 'miss' | 'fire' | 'frost' | 'poison';
+      commit: (prev: GameState) => GameState;
+    }) => {
+      const current = stateRef.current;
+      if (!current || current.encounter?.kind !== 'combat' || isResolvingBeat) return;
+      const enemy = current.encounter.enemy;
+      const isLethal = opts.incomingDamage > 0 && enemy.hp - opts.incomingDamage <= 0;
+      const needsBeatBeforeTransition =
+        isLethal && (!enemy.isBoss || enemy.bossId === 'ogs_remains');
+
+      // Audio
+      if (isLethal) {
+        soundEngine.playDefeat();
+      } else if (opts.sound === 'miss') {
+        soundEngine.playMiss();
+      } else if (opts.sound === 'slash') {
+        soundEngine.playSlash();
+      } else {
+        soundEngine.playElemental(opts.sound);
+      }
+
+      // Visual strike + floating numbers
+      triggerEnemyHit(opts.style);
+      if (opts.primaryPopup.text) {
+        pushEnemyPopup(opts.primaryPopup.text, opts.primaryPopup.tone, 42, 56);
+      }
+      if (opts.secondaryPopup) {
+        pushEnemyPopup(opts.secondaryPopup.text, opts.secondaryPopup.tone, 66, 62, 150);
+      }
+
+      if (needsBeatBeforeTransition) {
+        setIsResolvingBeat(true);
+        setCombatFx((prev) => ({ ...prev, enemyDefeated: true }));
+        scheduleFx(() => {
+          setState((prev) => (prev ? opts.commit(prev) : prev));
+          setCombatFx((prev) => ({ ...prev, enemyDefeated: false }));
+          setIsResolvingBeat(false);
+        }, 560);
+      } else {
+        // Non-lethal OR floor boss (which stays on screen in victory_choice)
+        if (!isLethal && enemy.frozenThisTurn && opts.sound === 'slash') {
+          pushEnemyPopup('¡Congelado!', 'frost', 64, 48, 220);
+        }
+        setState((prev) => (prev ? opts.commit(prev) : prev));
+      }
+    },
+    [isResolvingBeat, pushEnemyPopup, scheduleFx, triggerEnemyHit]
+  );
+
+  const handleConfirmAttack = useCallback(() => {
+    const current = stateRef.current;
+    if (!current || current.encounter?.kind !== 'combat' || isResolvingBeat) return;
+    const enc = current.encounter;
+    const rawDmg = getTotalCombatDamage(enc.playerDice);
+    const poisonBonus = enc.enemy.poisonedTurns ? 4 : 0;
+    const totalDmg = rawDmg + poisonBonus;
+    const isCritStrike =
+      rawDmg >= 7 || enc.playerDice.some((d) => d.critBank > 0 || d.backstabbed);
+
+    if (totalDmg === 0) {
+      runEnemyStrikeWithJuice({
+        style: 'miss',
+        primaryPopup: { text: 'FALLO', tone: 'miss' },
+        incomingDamage: 0,
+        sound: 'miss',
+        commit: confirmPlayerAttack,
+      });
+      return;
     }
 
-    setState((prev) => {
-      if (!prev) return prev;
-      const next = applyDiceResults(prev, result.results);
-      if (next.hp < prev.hp) soundEngine.playDamage();
-      return next;
+    runEnemyStrikeWithJuice({
+      style: isCritStrike ? 'crit' : 'slash',
+      primaryPopup:
+        rawDmg > 0
+          ? {
+              text: isCritStrike ? `−${rawDmg}!` : `−${rawDmg}`,
+              tone: isCritStrike ? 'crit' : 'dmg',
+            }
+          : { text: '', tone: 'dmg' },
+      secondaryPopup:
+        poisonBonus > 0
+          ? { text: `−${poisonBonus} Veneno`, tone: 'poison' }
+          : undefined,
+      incomingDamage: totalDmg,
+      sound: 'slash',
+      commit: confirmPlayerAttack,
     });
-  }, []);
+  }, [isResolvingBeat, runEnemyStrikeWithJuice]);
 
   // Crit explode & Feat single-die physical reroll
   const handleCritExplode = (dieId: string) => {
@@ -226,6 +538,8 @@ export const App: React.FC = () => {
   const startNewRun = (heroId: HeroId) => {
     soundEngine.unlock();
     soundEngine.playStep();
+    clearAllFxTimers();
+    resetCombatFx();
     setRollRequest(null);
     setIsRolling(false);
     setShowMageSpells(false);
@@ -236,6 +550,8 @@ export const App: React.FC = () => {
     if (!savedRun) return;
     soundEngine.unlock();
     soundEngine.playStep();
+    clearAllFxTimers();
+    resetCombatFx();
     setRollRequest(null);
     setIsRolling(false);
     setState(savedRun);
@@ -466,6 +782,7 @@ export const App: React.FC = () => {
   const canUseHeroSkill =
     state.heroSkillsReady &&
     !isRolling &&
+    !isResolvingBeat &&
     ((inCombat &&
       state.encounter?.kind === 'combat' &&
       state.encounter.subPhase !== 'victory_choice' &&
@@ -474,7 +791,19 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-frame">
-      <div className="game-layout">
+      {/* Screen-level combat impact vignettes */}
+      {combatFx.screenVignette && (
+        <div
+          key={combatFx.screenVignette.key}
+          className={`screen-vignette vignette-${combatFx.screenVignette.kind}`}
+          aria-hidden="true"
+        />
+      )}
+      {inCombat && state.hp <= 4 && (
+        <div className="low-hp-vignette" aria-hidden="true" />
+      )}
+
+      <div className={`game-layout ${shakeClass}`}>
         {/* TOP COMPACT HUD */}
         <header className="hud-header">
           <div className="hud-top-row">
@@ -510,7 +839,7 @@ export const App: React.FC = () => {
           </div>
 
           <div className="hud-stats-row">
-            <div className={`stat-chip stat-hp ${state.hp <= 4 ? 'is-low' : ''}`}>
+            <div className={`stat-chip stat-hp ${state.hp <= 4 ? 'is-low' : ''} ${hpChipFlash}`}>
               <InkIcon name="hp" size={15} />
               <span>
                 {state.hp}/{state.maxHp}
@@ -538,6 +867,17 @@ export const App: React.FC = () => {
               </span>
             </div>
           </div>
+
+          {/* Hero floating combat feedback (damage taken / blocked / healed) */}
+          {combatFx.heroPopups.length > 0 && (
+            <div className="hero-popup-layer" aria-hidden="true">
+              {combatFx.heroPopups.map((p) => (
+                <span key={p.id} className={`vfx-float-num hero-float tone-${p.tone}`}>
+                  {p.text}
+                </span>
+              ))}
+            </div>
+          )}
 
           {(state.afflictions.length > 0 || state.weaponCharges > 0) && (
             <div className="hud-status-strip">
@@ -579,10 +919,12 @@ export const App: React.FC = () => {
               state={state}
               onSelectChamber={(r, c) => {
                 soundEngine.playStep();
+                resetCombatFx();
                 setState((prev) => (prev ? enterChamber(prev, r, c) : prev));
               }}
               onAdvanceArea={() => {
                 soundEngine.playStep();
+                resetCombatFx();
                 setState((prev) => (prev ? advanceToNextArea(prev) : prev));
               }}
             />
@@ -590,6 +932,8 @@ export const App: React.FC = () => {
             <EncounterStage
               state={state}
               isRolling={isRolling}
+              isResolvingBeat={isResolvingBeat}
+              combatFx={combatFx}
               onTriggerRoll={() => handleTriggerRoll()}
               onCritExplode={handleCritExplode}
               onFeatReroll={handleFeatReroll}
@@ -599,10 +943,7 @@ export const App: React.FC = () => {
                   prev ? useHeroSkill(prev, { backstabDieId: dieId }) : prev
                 );
               }}
-              onConfirmAttack={() => {
-                soundEngine.playSlash();
-                setState((prev) => (prev ? confirmPlayerAttack(prev) : prev));
-              }}
+              onConfirmAttack={handleConfirmAttack}
               onNextCombatTurn={() => {
                 soundEngine.playStep();
                 setState((prev) => (prev ? nextCombatTurn(prev) : prev));
@@ -656,6 +997,25 @@ export const App: React.FC = () => {
                 setShowMageSpells((v) => !v);
                 return;
               }
+              if (inCombat && state.heroId === 'crusader') {
+                const dmg = Math.max(2, (state.armor + state.tempArmor) * 2);
+                runEnemyStrikeWithJuice({
+                  style: 'stun',
+                  primaryPopup: { text: `−${dmg} Aturdir!`, tone: 'crit' },
+                  incomingDamage: dmg,
+                  sound: 'slash',
+                  commit: (prev) => useHeroSkill(prev),
+                });
+                return;
+              }
+              if (state.heroId === 'priestess') {
+                const healAmt = inCombat ? 4 : 2;
+                soundEngine.playHeal();
+                triggerVignette('heal');
+                pushHeroPopup(`+${healAmt} HP`, 'heal');
+                setState((prev) => (prev ? useHeroSkill(prev) : prev));
+                return;
+              }
               soundEngine.playHeal();
               setState((prev) => (prev ? useHeroSkill(prev) : prev));
             }}
@@ -694,6 +1054,7 @@ export const App: React.FC = () => {
             const pDef = POTIONS[pid];
             const usable =
               !isRolling &&
+              !isResolvingBeat &&
               (pDef.category === 'offensive'
                 ? inCombat &&
                   state.encounter?.kind === 'combat' &&
@@ -716,8 +1077,44 @@ export const App: React.FC = () => {
                 title={pDef.description}
                 onClick={() => {
                   if (!usable) return;
-                  if (pDef.category === 'offensive') soundEngine.playSlash();
-                  else soundEngine.playHeal();
+                  if (pid === 'fire') {
+                    runEnemyStrikeWithJuice({
+                      style: 'fire',
+                      primaryPopup: { text: '−7 Fuego!', tone: 'fire' },
+                      incomingDamage: 7,
+                      sound: 'fire',
+                      commit: (prev) => usePotion(prev, pid),
+                    });
+                    return;
+                  }
+                  if (pid === 'frost') {
+                    runEnemyStrikeWithJuice({
+                      style: 'frost',
+                      primaryPopup: { text: '¡Congelado!', tone: 'frost' },
+                      incomingDamage: 0,
+                      sound: 'frost',
+                      commit: (prev) => usePotion(prev, pid),
+                    });
+                    return;
+                  }
+                  if (pid === 'poison') {
+                    runEnemyStrikeWithJuice({
+                      style: 'poison',
+                      primaryPopup: { text: '−4 Veneno', tone: 'poison' },
+                      incomingDamage: 4,
+                      sound: 'poison',
+                      commit: (prev) => usePotion(prev, pid),
+                    });
+                    return;
+                  }
+                  soundEngine.playHeal();
+                  if (pid === 'healing') {
+                    triggerVignette('heal');
+                    pushHeroPopup('+6 HP', 'heal');
+                  } else if (pid === 'holy') {
+                    triggerVignette('heal');
+                    pushHeroPopup('Purificado', 'heal');
+                  }
                   setState((prev) => (prev ? usePotion(prev, pid) : prev));
                 }}
               >
@@ -739,13 +1136,35 @@ export const App: React.FC = () => {
               <button
                 key={sp}
                 type="button"
+                disabled={isResolvingBeat}
                 className="ink-btn ink-btn-sm"
                 onClick={() => {
                   setShowMageSpells(false);
-                  soundEngine.playSlash();
-                  setState((prev) =>
-                    prev ? useHeroSkill(prev, { mageSpell: sp }) : prev
-                  );
+                  if (sp === 'fire') {
+                    runEnemyStrikeWithJuice({
+                      style: 'fire',
+                      primaryPopup: { text: '−7 Fuego!', tone: 'fire' },
+                      incomingDamage: 7,
+                      sound: 'fire',
+                      commit: (prev) => useHeroSkill(prev, { mageSpell: 'fire' }),
+                    });
+                  } else if (sp === 'frost') {
+                    runEnemyStrikeWithJuice({
+                      style: 'frost',
+                      primaryPopup: { text: '¡Congelado!', tone: 'frost' },
+                      incomingDamage: 0,
+                      sound: 'frost',
+                      commit: (prev) => useHeroSkill(prev, { mageSpell: 'frost' }),
+                    });
+                  } else {
+                    runEnemyStrikeWithJuice({
+                      style: 'poison',
+                      primaryPopup: { text: '−4 Veneno', tone: 'poison' },
+                      incomingDamage: 4,
+                      sound: 'poison',
+                      commit: (prev) => useHeroSkill(prev, { mageSpell: 'poison' }),
+                    });
+                  }
                 }}
               >
                 {sp === 'fire' ? 'Fuego (7)' : sp === 'frost' ? 'Escarcha' : 'Veneno (4/t)'}
