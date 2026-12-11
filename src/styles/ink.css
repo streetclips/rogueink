@@ -2317,7 +2317,329 @@ body,
   .game-layout.shake-light,
   .game-layout.shake-heavy,
   .poison-bubble,
-  .low-hp-vignette {
+  .low-hp-vignette,
+  .ink-anim-breathe,
+  .ink-anim-float,
+  .ink-anim-float-slow,
+  .ink-anim-dangle,
+  .ink-anim-slime,
+  .ink-anim-scurry,
+  .ink-anim-scurry-alt,
+  .ink-anim-wing-l,
+  .ink-anim-wing-r,
+  .ink-anim-weapon,
+  .ink-anim-eye,
+  .ink-anim-glow,
+  .ink-anim-spin-slow,
+  .ink-anim-sparkle,
+  .ink-anim-flame-outer,
+  .ink-anim-flame-inner,
+  .ink-anim-ember,
+  .ink-anim-sway,
+  .ink-anim-sway-coin-l,
+  .ink-anim-sway-coin-r,
+  .ink-anim-crow,
+  .ink-anim-blink,
+  .ink-anim-bow,
+  .ink-anim-bubble,
+  .ink-anim-bubble-alt,
+  .ink-anim-tremor,
+  .ink-anim-tremor-alt {
     animation: none !important;
   }
+}
+
+/* ========================
+   LIVING SVG MICRO-ANIMATIONS
+   ======================== */
+.art-defeated .chamber-art-svg * {
+  animation-play-state: paused !important;
+}
+
+.ink-anim-breathe {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: inkBreathe 3.2s ease-in-out infinite;
+}
+
+.ink-anim-float {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: inkFloat 2.8s ease-in-out infinite;
+}
+
+.ink-anim-float-slow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: inkFloatSlow 3.8s ease-in-out infinite;
+}
+
+.ink-anim-dangle {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  animation: inkDangle 3.4s ease-in-out infinite;
+}
+
+.ink-anim-slime {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: inkSlimeSquish 2.4s ease-in-out infinite;
+}
+
+.ink-anim-scurry {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: inkScurry 1.7s ease-in-out infinite;
+}
+
+.ink-anim-scurry-alt {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: inkScurry 1.9s 0.55s ease-in-out infinite reverse;
+}
+
+.ink-anim-wing-l {
+  transform-box: fill-box;
+  transform-origin: 100% 75%;
+  animation: inkWingL 2.6s ease-in-out infinite;
+}
+
+.ink-anim-wing-r {
+  transform-box: fill-box;
+  transform-origin: 0% 75%;
+  animation: inkWingR 2.6s ease-in-out infinite;
+}
+
+.ink-anim-weapon {
+  transform-box: fill-box;
+  transform-origin: 30% 85%;
+  animation: inkWeaponTilt 3.2s ease-in-out infinite;
+}
+
+.ink-anim-eye {
+  animation: inkEyePulse 2.6s ease-in-out infinite;
+}
+
+.ink-anim-glow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: inkGlowPulse 2.4s ease-in-out infinite;
+}
+
+.ink-anim-spin-slow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: inkSpinSlow 18s linear infinite;
+}
+
+.ink-anim-sparkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: inkSparkle 2.2s ease-in-out infinite;
+}
+
+.ink-anim-sparkle.s2 {
+  animation-delay: 0.7s;
+}
+
+.ink-anim-sparkle.s3 {
+  animation-delay: 1.4s;
+}
+
+.ink-anim-flame-outer {
+  transform-box: fill-box;
+  transform-origin: 50% 92%;
+  animation: inkFlameOuter 1.35s ease-in-out infinite;
+}
+
+.ink-anim-flame-inner {
+  transform-box: fill-box;
+  transform-origin: 50% 92%;
+  animation: inkFlameInner 0.95s ease-in-out infinite;
+}
+
+.ink-anim-ember {
+  animation: inkEmberRise 2.2s ease-out infinite;
+}
+
+.ink-anim-ember.e1 { animation-delay: 0s; }
+.ink-anim-ember.e2 { animation-delay: 0.75s; }
+.ink-anim-ember.e3 { animation-delay: 1.45s; }
+
+.ink-anim-sway {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  animation: inkLanternSway 3.4s ease-in-out infinite;
+}
+
+.ink-anim-sway-coin-l {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  animation: inkLanternSway 2.9s ease-in-out infinite;
+}
+
+.ink-anim-sway-coin-r {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  animation: inkLanternSway 3.1s 0.8s ease-in-out infinite reverse;
+}
+
+.ink-anim-crow {
+  transform-box: fill-box;
+  transform-origin: 50% 90%;
+  animation: inkCrowBob 4.2s ease-in-out infinite;
+}
+
+.ink-anim-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: inkEyeBlink 4.6s ease-in-out infinite;
+}
+
+.ink-anim-bow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: inkBowTension 2.6s ease-in-out infinite;
+}
+
+.ink-anim-bubble {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: inkBubbleDrift 2.5s ease-in-out infinite;
+}
+
+.ink-anim-bubble-alt {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: inkBubbleDrift 2.9s 0.9s ease-in-out infinite;
+}
+
+.ink-anim-tremor {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: inkRockTremor 2.4s ease-in-out infinite;
+}
+
+.ink-anim-tremor-alt {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: inkRockTremor 2.8s 0.6s ease-in-out infinite;
+}
+
+@keyframes inkBreathe {
+  0%, 100% { transform: scaleY(1) translateY(0); }
+  50% { transform: scaleY(1.032) scaleX(0.99) translateY(-1px); }
+}
+
+@keyframes inkFloat {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-6px) rotate(1.5deg); }
+}
+
+@keyframes inkFloatSlow {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes inkDangle {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  50% { transform: translateY(4px) rotate(1.5deg); }
+}
+
+@keyframes inkSlimeSquish {
+  0%, 100% { transform: scaleX(1) scaleY(1); }
+  45% { transform: scaleX(1.055) scaleY(0.93); }
+  75% { transform: scaleX(0.97) scaleY(1.04); }
+}
+
+@keyframes inkScurry {
+  0%, 100% { transform: translateX(0); }
+  35% { transform: translateX(3px) translateY(-1px); }
+  65% { transform: translateX(-2px); }
+}
+
+@keyframes inkWingL {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-6deg); }
+}
+
+@keyframes inkWingR {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(6deg); }
+}
+
+@keyframes inkWeaponTilt {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(3.5deg); }
+}
+
+@keyframes inkEyePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+@keyframes inkGlowPulse {
+  0%, 100% { opacity: 0.72; transform: scale(0.96); }
+  50% { opacity: 1; transform: scale(1.08); }
+}
+
+@keyframes inkSpinSlow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes inkSparkle {
+  0%, 100% { opacity: 0.25; transform: scale(0.65) rotate(0deg); }
+  50% { opacity: 1; transform: scale(1.18) rotate(18deg); }
+}
+
+@keyframes inkFlameOuter {
+  0%, 100% { transform: scaleX(1) scaleY(1) skewX(0deg); }
+  30% { transform: scaleX(0.95) scaleY(1.07) skewX(2.5deg); }
+  65% { transform: scaleX(1.05) scaleY(0.96) skewX(-2deg); }
+}
+
+@keyframes inkFlameInner {
+  0%, 100% { transform: scaleX(1) scaleY(1) skewX(0deg); }
+  40% { transform: scaleX(1.06) scaleY(1.1) skewX(-3deg); }
+  75% { transform: scaleX(0.92) scaleY(0.93) skewX(2.5deg); }
+}
+
+@keyframes inkEmberRise {
+  0% { transform: translateY(8px) scale(0.6); opacity: 0; }
+  25% { opacity: 0.95; }
+  100% { transform: translateY(-28px) translateX(4px) scale(0.35); opacity: 0; }
+}
+
+@keyframes inkLanternSway {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+
+@keyframes inkCrowBob {
+  0%, 72%, 100% { transform: rotate(0deg) translateY(0); }
+  82% { transform: rotate(-3.5deg) translateY(1px); }
+  92% { transform: rotate(2deg) translateY(-1px); }
+}
+
+@keyframes inkEyeBlink {
+  0%, 88%, 100% { transform: scaleY(1); }
+  94% { transform: scaleY(0.1); }
+}
+
+@keyframes inkBowTension {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(-2px); }
+}
+
+@keyframes inkBubbleDrift {
+  0%, 100% { transform: translateY(0) scale(0.92); opacity: 0.65; }
+  50% { transform: translateY(-9px) scale(1.12); opacity: 1; }
+}
+
+@keyframes inkRockTremor {
+  0%, 78%, 100% { transform: translate(0, 0) rotate(0deg); }
+  84% { transform: translate(-2px, 1.5px) rotate(-2deg); }
+  90% { transform: translate(2px, 2.5px) rotate(2deg); }
+  96% { transform: translate(-1px, 1px) rotate(-1deg); }
 }

@@ -525,7 +525,7 @@ export const EncounterStage: React.FC<EncounterStageProps> = ({
       <div className="encounter-stage">
         <div className="scene-header">
           <div className="scene-art-compact">
-            <ChamberIllustration type={enc.chamberType} />
+            <ChamberIllustration type={enc.chamberType} variant={enc.variant} />
           </div>
           <div className="scene-meta">
             <h3>{enc.title}</h3>
