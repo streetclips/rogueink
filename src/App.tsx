@@ -1,0 +1,873 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { soundEngine } from './audio/soundEngine';
+import { DungeonMap } from './components/DungeonMap';
+import { EncounterStage } from './components/EncounterStage';
+import { HeroPortrait, InkIcon } from './components/InkArt';
+import { DiceTray3D } from './dice/DiceTray3D';
+import { FLOORS, HEROES, POTIONS, XP_RANK_THRESHOLDS, floorForArea } from './game/data';
+import {
+  advanceToNextArea,
+  applyDiceResults,
+  chooseBonfireOption,
+  chooseBossTrophy,
+  chooseCrowOption,
+  chooseHermitOption,
+  confirmPlayerAttack,
+  createInitialGame,
+  enterChamber,
+  finishCurrentChamber,
+  getDicePoolForRoll,
+  hunterTrade,
+  merchantTrade,
+  nextCombatTurn,
+  prepareShrineRoll,
+  resolveTombShift,
+  startCritExplode,
+  startFeatReroll,
+  useCrowCompanion,
+  useHeroSkill,
+  usePotion,
+} from './game/engine';
+import { DiceRollRequest, DiceRollResult, DieKind, GameState, HeroId, PotionId } from './game/types';
+
+const SAVE_KEY = 'rogueink_save_v1';
+
+function loadSavedRun(): GameState | null {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as GameState;
+    if (parsed && parsed.screen === 'playing' && parsed.grid?.length === 3) {
+      return parsed;
+    }
+  } catch {
+    // ignore corrupt save
+  }
+  return null;
+}
+
+export const App: React.FC = () => {
+  const [state, setState] = useState<GameState | null>(null);
+  const [savedRun, setSavedRun] = useState<GameState | null>(() => loadSavedRun());
+  const [selectedHero, setSelectedHero] = useState<HeroId>('crusader');
+  const [muted, setMuted] = useState(false);
+  const [showDepthModal, setShowDepthModal] = useState(false);
+  const [showLogModal, setShowLogModal] = useState(false);
+  const [showMageSpells, setShowMageSpells] = useState(false);
+  const [rollRequest, setRollRequest] = useState<DiceRollRequest | null>(null);
+  const [isRolling, setIsRolling] = useState(false);
+  const [impactFlash, setImpactFlash] = useState<'crit' | 'miss' | null>(null);
+  const rollIdCounter = useRef(1);
+
+  // Auto-save active run
+  useEffect(() => {
+    if (!state) return;
+    if (state.screen === 'playing') {
+      try {
+        localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+        setSavedRun(state);
+      } catch {
+        // ignore storage quota
+      }
+    } else if (state.screen === 'gameover' || state.screen === 'victory') {
+      try {
+        localStorage.removeItem(SAVE_KEY);
+        setSavedRun(null);
+      } catch {
+        // ignore
+      }
+    }
+  }, [state]);
+
+  // Clear toast banner automatically
+  useEffect(() => {
+    if (!state?.banner) return;
+    const t = setTimeout(() => {
+      setState((prev) => (prev ? { ...prev, banner: null } : prev));
+    }, 2400);
+    return () => clearTimeout(t);
+  }, [state?.banner]);
+
+  // Trigger physical dice roll helper
+  const fireRoll = useCallback(
+    (dice: Array<{ id: string; kind: DieKind }>, impulse?: { x: number; y: number }) => {
+      if (dice.length === 0 || isRolling) return;
+      soundEngine.unlock();
+      const nextId = rollIdCounter.current++;
+      setIsRolling(true);
+      setImpactFlash(null);
+      setRollRequest({ id: nextId, dice, impulse });
+    },
+    [isRolling]
+  );
+
+  // Determine whether player can swipe/roll right now
+  const canRollNow = useMemo(() => {
+    if (!state || state.screen !== 'playing' || isRolling) return false;
+    const enc = state.encounter;
+    if (!enc) return false;
+    if (enc.kind === 'combat') {
+      return (
+        enc.subPhase === 'awaiting_player_roll' ||
+        enc.subPhase === 'awaiting_enemy_roll'
+      );
+    }
+    if (enc.kind === 'skill_room') {
+      return enc.step === 'ready';
+    }
+    return false;
+  }, [state, isRolling]);
+
+  const handleTriggerRoll = useCallback(
+    (impulse?: { x: number; y: number }) => {
+      if (!state || !canRollNow) return;
+      const pool = getDicePoolForRoll(state);
+      if (pool.length === 0) return;
+
+      setState((prev) => {
+        if (!prev || !prev.encounter) return prev;
+        const enc = prev.encounter;
+        if (enc.kind === 'combat') {
+          return {
+            ...prev,
+            encounter: {
+              ...enc,
+              subPhase:
+                enc.subPhase === 'awaiting_player_roll'
+                  ? 'rolling_player'
+                  : 'rolling_enemy',
+            },
+          };
+        }
+        if (enc.kind === 'skill_room') {
+          return { ...prev, encounter: { ...enc, step: 'rolling' } };
+        }
+        return prev;
+      });
+      fireRoll(pool, impulse);
+    },
+    [state, canRollNow, fireRoll]
+  );
+
+  // Shake-to-roll support on mobile accelerometers
+  useEffect(() => {
+    if (!canRollNow) return;
+    let lastShake = 0;
+    const onMotion = (e: DeviceMotionEvent) => {
+      const acc = e.accelerationIncludingGravity;
+      if (!acc) return;
+      const mag = Math.hypot(acc.x ?? 0, acc.y ?? 0, acc.z ?? 0);
+      const now = performance.now();
+      if (mag > 23 && now - lastShake > 1200) {
+        lastShake = now;
+        handleTriggerRoll({ x: (acc.x ?? 0) * 0.5, y: -1.4 });
+      }
+    };
+    window.addEventListener('devicemotion', onMotion);
+    return () => window.removeEventListener('devicemotion', onMotion);
+  }, [canRollNow, handleTriggerRoll]);
+
+  // Handle settled physics dice results
+  const handleRollSettled = useCallback((result: DiceRollResult) => {
+    setIsRolling(false);
+    const hasCrit = result.results.some((r) => r.kind === 'character' && r.face === 6);
+    const allMiss =
+      result.results.some((r) => r.kind === 'character') &&
+      result.results
+        .filter((r) => r.kind === 'character')
+        .every((r) => r.face === 1);
+    if (hasCrit) {
+      setImpactFlash('crit');
+      setTimeout(() => setImpactFlash(null), 650);
+    } else if (allMiss) {
+      setImpactFlash('miss');
+      setTimeout(() => setImpactFlash(null), 550);
+    }
+
+    setState((prev) => {
+      if (!prev) return prev;
+      const next = applyDiceResults(prev, result.results);
+      if (next.hp < prev.hp) soundEngine.playDamage();
+      return next;
+    });
+  }, []);
+
+  // Crit explode & Feat single-die physical reroll
+  const handleCritExplode = (dieId: string) => {
+    if (!state || isRolling) return;
+    setState((prev) => (prev ? startCritExplode(prev, dieId) : prev));
+    fireRoll([{ id: dieId, kind: 'character' }], {
+      x: (Math.random() - 0.5) * 8,
+      y: -1.5,
+    });
+  };
+
+  const handleFeatReroll = (dieId: string, payment: 'weapon' | 'xp' | 'hp') => {
+    if (!state || isRolling) return;
+    setState((prev) => (prev ? startFeatReroll(prev, dieId, payment) : prev));
+    fireRoll([{ id: dieId, kind: 'character' }], {
+      x: (Math.random() - 0.5) * 8,
+      y: -1.3,
+    });
+  };
+
+  const handleShrineOffer = (payGold: boolean) => {
+    if (!state || isRolling) return;
+    setState((prev) => (prev ? prepareShrineRoll(prev, payGold) : prev));
+    fireRoll([{ id: 'dungeon', kind: 'dungeon' }], { x: 0, y: -1.2 });
+  };
+
+  const toggleMute = () => {
+    const next = !muted;
+    soundEngine.muted = next;
+    setMuted(next);
+  };
+
+  const startNewRun = (heroId: HeroId) => {
+    soundEngine.unlock();
+    soundEngine.playStep();
+    setRollRequest(null);
+    setIsRolling(false);
+    setShowMageSpells(false);
+    setState(createInitialGame(heroId));
+  };
+
+  const resumeSavedRun = () => {
+    if (!savedRun) return;
+    soundEngine.unlock();
+    soundEngine.playStep();
+    setRollRequest(null);
+    setIsRolling(false);
+    setState(savedRun);
+  };
+
+  // Preview dice shown resting in the 3D tray
+  const previewDice = useMemo((): Array<{ id: string; kind: DieKind }> => {
+    if (!state) return [];
+    const activePool = getDicePoolForRoll(state);
+    if (activePool.length > 0) return activePool;
+    const idle: Array<{ id: string; kind: DieKind }> = [];
+    for (let i = 0; i < state.rank; i++) {
+      idle.push({ id: `idle_${i}`, kind: 'character' });
+    }
+    idle.push({ id: 'idle_dungeon', kind: 'dungeon' });
+    if (state.afflictions.includes('poison')) idle.push({ id: 'idle_p', kind: 'poison' });
+    if (state.afflictions.includes('curse')) idle.push({ id: 'idle_c', kind: 'curse' });
+    return idle;
+  }, [state]);
+
+  // ========================
+  // 1. TITLE / HERO SELECTION
+  // ========================
+  if (!state) {
+    const hero = HEROES[selectedHero];
+    return (
+      <div className="app-frame">
+        <div className="title-screen">
+          <header className="title-masthead">
+            <div className="title-crest">
+              <InkIcon name="ruby" size={28} />
+            </div>
+            <h1 className="title-logo">ROGUEINK</h1>
+            <p className="title-tagline">
+              Crónica de Dados · Adaptación de Mini Rogue
+            </p>
+          </header>
+
+          {savedRun && (
+            <button
+              type="button"
+              className="resume-banner"
+              onClick={resumeSavedRun}
+            >
+              <div>
+                <strong>Continuar expedición</strong>
+                <span>
+                  {HEROES[savedRun.heroId].name} · Piso {savedRun.floor} · Área{' '}
+                  {savedRun.area}/10 · {savedRun.hp} HP
+                </span>
+              </div>
+              <span className="resume-arrow">→</span>
+            </button>
+          )}
+
+          <section className="hero-selector">
+            <h2 className="section-heading">Elige tu Aventurero</h2>
+            <div className="hero-tabs">
+              {(['crusader', 'rogue', 'mage', 'priestess'] as HeroId[]).map((hid) => (
+                <button
+                  key={hid}
+                  type="button"
+                  className={`hero-tab ${selectedHero === hid ? 'is-active' : ''}`}
+                  onClick={() => {
+                    soundEngine.unlock();
+                    soundEngine.playStep();
+                    setSelectedHero(hid);
+                  }}
+                >
+                  <HeroPortrait heroId={hid} size={52} />
+                  <span>{HEROES[hid].name}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="hero-dossier">
+              <div className="dossier-top">
+                <HeroPortrait heroId={hero.id} size={74} />
+                <div>
+                  <h3>
+                    {hero.name}{' '}
+                    <small className="dossier-title">· {hero.title}</small>
+                  </h3>
+                  <p className="dossier-desc">{hero.description}</p>
+                </div>
+              </div>
+
+              <div className="dossier-stats">
+                <span>
+                  <InkIcon name="hp" size={15} /> {hero.startHp} HP
+                </span>
+                <span>
+                  <InkIcon name="armor" size={15} /> {hero.startArmor} Armadura
+                </span>
+                <span>
+                  <InkIcon name="food" size={15} /> {hero.startFood} Comida
+                </span>
+                <span>
+                  <InkIcon name="gold" size={15} /> {hero.startGold} Oro
+                </span>
+                {hero.startPotion && (
+                  <span>
+                    <InkIcon name="potion" size={15} />{' '}
+                    {POTIONS[hero.startPotion].name.replace('Poción ', '')}
+                  </span>
+                )}
+              </div>
+
+              <div className="dossier-skills">
+                <div className="skill-note">
+                  <strong>Combate · {hero.combatSkill.name}:</strong>{' '}
+                  {hero.combatSkill.description}
+                </div>
+                <div className="skill-note">
+                  <strong>Exploración · {hero.explorationSkill.name}:</strong>{' '}
+                  {hero.explorationSkill.description}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <footer className="title-footer">
+            <button
+              type="button"
+              className="ink-btn ink-btn-crimson ink-btn-lg"
+              onClick={() => startNewRun(selectedHero)}
+            >
+              Descender a Las Cloacas
+            </button>
+            <p className="rules-footnote">
+              4 Pisos · 10 Áreas · Dados 3D físicos · Críticos explosivos (6) y Proezas
+            </p>
+          </footer>
+        </div>
+      </div>
+    );
+  }
+
+  // ========================
+  // 2. VICTORY / GAME OVER
+  // ========================
+  if (state.screen === 'victory' || state.screen === 'gameover') {
+    const isVictory = state.screen === 'victory';
+    const hero = HEROES[state.heroId];
+    return (
+      <div className="app-frame">
+        <div className="epilogue-screen">
+          <div className="epilogue-emblem">
+            <InkIcon name={isVictory ? 'ruby' : 'skull'} size={54} />
+          </div>
+          <h1 className="epilogue-title">
+            {isVictory ? 'La Sangre de Og es Tuya' : 'Tu Crónica Termina Aquí'}
+          </h1>
+          <p className="epilogue-sub">
+            {isVictory
+              ? `${hero.name} ha vencido a los Restos de Og y escapa de El Bastión Hundido con la gema legendaria.`
+              : state.deathCause ?? 'La mazmorra ha reclamado otro aventurero.'}
+          </p>
+
+          <div className="epilogue-stats">
+            <div>
+              <span>Piso alcanzado</span>
+              <strong>
+                {state.floor} · Área {state.area}/10
+              </strong>
+            </div>
+            <div>
+              <span>Rango final</span>
+              <strong>
+                Rango {state.rank} ({state.xp} XP)
+              </strong>
+            </div>
+            <div>
+              <span>Enemigos abatidos</span>
+              <strong>{state.stats.monstersSlain}</strong>
+            </div>
+            <div>
+              <span>Jefes derrotados</span>
+              <strong>{state.stats.bossesSlain}</strong>
+            </div>
+            <div>
+              <span>Críticos (6)</span>
+              <strong>{state.stats.critsRolled}</strong>
+            </div>
+            <div>
+              <span>Cámaras exploradas</span>
+              <strong>{state.stats.chambersExplored}</strong>
+            </div>
+          </div>
+
+          <div className="epilogue-actions">
+            <button
+              type="button"
+              className="ink-btn ink-btn-crimson ink-btn-lg"
+              onClick={() => startNewRun(state.heroId)}
+            >
+              Reintentar con {hero.name}
+            </button>
+            <button
+              type="button"
+              className="ink-btn"
+              onClick={() => setState(null)}
+            >
+              Elegir otro héroe
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ========================
+  // 3. MAIN PLAYING VIEW
+  // ========================
+  const hero = HEROES[state.heroId];
+  const floorMeta = floorForArea(state.area);
+  const nextRankXp =
+    state.rank < 4 ? XP_RANK_THRESHOLDS[(state.rank + 1) as 2 | 3 | 4] : 18;
+  const inCombat = state.encounter?.kind === 'combat';
+  const onMap = state.encounter === null && !state.pendingAreaTransition;
+  const compactTray =
+    state.encounter?.kind === 'merchant' ||
+    state.encounter?.kind === 'hunter' ||
+    state.encounter?.kind === 'hermit' ||
+    state.encounter?.kind === 'bonfire' ||
+    state.encounter?.kind === 'crow';
+
+  const canUseHeroSkill =
+    state.heroSkillsReady &&
+    !isRolling &&
+    ((inCombat &&
+      state.encounter?.kind === 'combat' &&
+      state.encounter.subPhase !== 'victory_choice' &&
+      state.heroId !== 'rogue') ||
+      onMap);
+
+  return (
+    <div className="app-frame">
+      <div className="game-layout">
+        {/* TOP COMPACT HUD */}
+        <header className="hud-header">
+          <div className="hud-top-row">
+            <button
+              type="button"
+              className="floor-pill"
+              onClick={() => setShowDepthModal(true)}
+            >
+              <InkIcon name="map" size={15} />
+              <span>
+                P{state.floor} · {floorMeta.name} · Á{state.area}/10
+              </span>
+            </button>
+
+            <div className="hud-controls">
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={muted ? 'Activar sonido' : 'Silenciar'}
+                onClick={toggleMute}
+              >
+                <InkIcon name={muted ? 'sound_off' : 'sound_on'} size={17} />
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                title="Volver al menú"
+                onClick={() => setState(null)}
+              >
+                ☰
+              </button>
+            </div>
+          </div>
+
+          <div className="hud-stats-row">
+            <div className={`stat-chip stat-hp ${state.hp <= 4 ? 'is-low' : ''}`}>
+              <InkIcon name="hp" size={15} />
+              <span>
+                {state.hp}/{state.maxHp}
+              </span>
+            </div>
+            <div className="stat-chip">
+              <InkIcon name="armor" size={15} />
+              <span>
+                {state.armor}
+                {state.tempArmor > 0 ? `+${state.tempArmor}` : ''}
+              </span>
+            </div>
+            <div className={`stat-chip ${state.food === 0 ? 'is-low' : ''}`}>
+              <InkIcon name="food" size={15} />
+              <span>{state.food}</span>
+            </div>
+            <div className="stat-chip stat-gold">
+              <InkIcon name="gold" size={15} />
+              <span>{state.gold}</span>
+            </div>
+            <div className="stat-chip stat-xp" title={`Rango ${state.rank}: ${state.rank} dados blancos`}>
+              <InkIcon name="dice" size={15} />
+              <span>
+                R{state.rank} ({state.xp}/{nextRankXp})
+              </span>
+            </div>
+          </div>
+
+          {(state.afflictions.length > 0 || state.weaponCharges > 0) && (
+            <div className="hud-status-strip">
+              {state.afflictions.includes('poison') && (
+                <span className="status-badge badge-poison">
+                  <InkIcon name="poison" size={13} /> Veneno
+                </span>
+              )}
+              {state.afflictions.includes('curse') && (
+                <span className="status-badge badge-curse">
+                  <InkIcon name="curse" size={13} /> Maldición
+                </span>
+              )}
+              {state.afflictions.includes('blindness') && (
+                <span className="status-badge badge-blind">
+                  <InkIcon name="blindness" size={13} /> Ceguera
+                </span>
+              )}
+              {state.weaponCharges > 0 && (
+                <span className="status-badge badge-weapon">
+                  <InkIcon name="sword" size={13} /> Arma ×{state.weaponCharges}
+                </span>
+              )}
+            </div>
+          )}
+        </header>
+
+        {/* FLOATING INK BANNER */}
+        {state.banner && (
+          <div className={`ink-toast tone-${state.banner.tone}`}>
+            {state.banner.text}
+          </div>
+        )}
+
+        {/* UPPER STAGE: DUNGEON CHAMBER MAP OR ACTIVE ENCOUNTER */}
+        <main className="main-stage">
+          {state.encounter === null ? (
+            <DungeonMap
+              state={state}
+              onSelectChamber={(r, c) => {
+                soundEngine.playStep();
+                setState((prev) => (prev ? enterChamber(prev, r, c) : prev));
+              }}
+              onAdvanceArea={() => {
+                soundEngine.playStep();
+                setState((prev) => (prev ? advanceToNextArea(prev) : prev));
+              }}
+            />
+          ) : (
+            <EncounterStage
+              state={state}
+              isRolling={isRolling}
+              onTriggerRoll={() => handleTriggerRoll()}
+              onCritExplode={handleCritExplode}
+              onFeatReroll={handleFeatReroll}
+              onBackstabDie={(dieId) => {
+                soundEngine.playSlash();
+                setState((prev) =>
+                  prev ? useHeroSkill(prev, { backstabDieId: dieId }) : prev
+                );
+              }}
+              onConfirmAttack={() => {
+                soundEngine.playSlash();
+                setState((prev) => (prev ? confirmPlayerAttack(prev) : prev));
+              }}
+              onNextCombatTurn={() => {
+                soundEngine.playStep();
+                setState((prev) => (prev ? nextCombatTurn(prev) : prev));
+              }}
+              onBossTrophy={(t) => {
+                soundEngine.playHeal();
+                setState((prev) => (prev ? chooseBossTrophy(prev, t) : prev));
+              }}
+              onTombShift={(d) => {
+                soundEngine.playStep();
+                setState((prev) => (prev ? resolveTombShift(prev, d) : prev));
+              }}
+              onShrineOffer={handleShrineOffer}
+              onBonfireChoice={(c) => {
+                soundEngine.playHeal();
+                setState((prev) => (prev ? chooseBonfireOption(prev, c) : prev));
+              }}
+              onHermitChoice={(c, p) => {
+                soundEngine.playHeal();
+                setState((prev) => (prev ? chooseHermitOption(prev, c, p) : prev));
+              }}
+              onCrowChoice={(feed) => {
+                soundEngine.playStep();
+                setState((prev) => (prev ? chooseCrowOption(prev, feed) : prev));
+              }}
+              onMerchantTrade={(a) => {
+                soundEngine.playStep();
+                setState((prev) => (prev ? merchantTrade(prev, a) : prev));
+              }}
+              onHunterTrade={(a) => {
+                soundEngine.playStep();
+                setState((prev) => (prev ? hunterTrade(prev, a) : prev));
+              }}
+              onFinishChamber={() => {
+                soundEngine.playStep();
+                setState((prev) => (prev ? finishCurrentChamber(prev) : prev));
+              }}
+            />
+          )}
+        </main>
+
+        {/* UTILITY STRIP: HERO SKILL + POTIONS + CROW */}
+        <section className="utility-belt" aria-label="Habilidades y pociones">
+          <button
+            type="button"
+            disabled={!canUseHeroSkill}
+            className={`belt-chip belt-skill ${state.heroSkillsReady ? 'is-ready' : 'is-spent'}`}
+            onClick={() => {
+              if (!canUseHeroSkill) return;
+              if (state.heroId === 'mage' && inCombat) {
+                setShowMageSpells((v) => !v);
+                return;
+              }
+              soundEngine.playHeal();
+              setState((prev) => (prev ? useHeroSkill(prev) : prev));
+            }}
+          >
+            <span className="belt-tag">{inCombat ? 'Combate' : 'Explor.'}</span>
+            <strong>
+              {inCombat ? hero.combatSkill.name : hero.explorationSkill.name}
+            </strong>
+          </button>
+
+          {state.hasCrow && (
+            <button
+              type="button"
+              disabled={state.crowUsedThisFloor || !onMap}
+              className={`belt-chip ${!state.crowUsedThisFloor && onMap ? 'is-ready' : 'is-spent'}`}
+              onClick={() => {
+                soundEngine.playStep();
+                setState((prev) => (prev ? useCrowCompanion(prev) : prev));
+              }}
+            >
+              <InkIcon name="crow" size={15} />
+              <strong>Cuervo</strong>
+            </button>
+          )}
+
+          {[0, 1].map((slotIdx) => {
+            const pid: PotionId | undefined = state.potions[slotIdx];
+            if (!pid) {
+              return (
+                <div key={slotIdx} className="belt-chip belt-empty">
+                  <InkIcon name="potion" size={14} />
+                  <span>Vacío</span>
+                </div>
+              );
+            }
+            const pDef = POTIONS[pid];
+            const usable =
+              !isRolling &&
+              (pDef.category === 'offensive'
+                ? inCombat &&
+                  state.encounter?.kind === 'combat' &&
+                  state.encounter.subPhase !== 'victory_choice'
+                : pid === 'perception'
+                  ? (state.encounter?.kind === 'skill_room' &&
+                      state.encounter.step === 'ready') ||
+                    state.afflictions.includes('blindness')
+                  : pid === 'holy'
+                    ? state.afflictions.length > 0
+                    : state.hp < state.maxHp);
+
+            return (
+              <button
+                key={pid}
+                type="button"
+                disabled={!usable}
+                className={`belt-chip belt-potion ${usable ? 'is-ready' : ''}`}
+                style={{ borderColor: usable ? pDef.accent : undefined }}
+                title={pDef.description}
+                onClick={() => {
+                  if (!usable) return;
+                  if (pDef.category === 'offensive') soundEngine.playSlash();
+                  else soundEngine.playHeal();
+                  setState((prev) => (prev ? usePotion(prev, pid) : prev));
+                }}
+              >
+                <span
+                  className="potion-dot"
+                  style={{ backgroundColor: pDef.accent }}
+                />
+                <strong>{pDef.name.replace('Poción ', '')}</strong>
+              </button>
+            );
+          })}
+        </section>
+
+        {/* MAGE CONJURATION POPOVER */}
+        {showMageSpells && inCombat && state.heroId === 'mage' && state.heroSkillsReady && (
+          <div className="mage-spell-bar">
+            <span>Conjuración:</span>
+            {(['fire', 'frost', 'poison'] as const).map((sp) => (
+              <button
+                key={sp}
+                type="button"
+                className="ink-btn ink-btn-sm"
+                onClick={() => {
+                  setShowMageSpells(false);
+                  soundEngine.playSlash();
+                  setState((prev) =>
+                    prev ? useHeroSkill(prev, { mageSpell: sp }) : prev
+                  );
+                }}
+              >
+                {sp === 'fire' ? 'Fuego (7)' : sp === 'frost' ? 'Escarcha' : 'Veneno (4/t)'}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* LOWER STAGE: 3D PHYSICS DICE TRAY */}
+        <section
+          className={`dice-stage ${compactTray ? 'is-compact' : ''}`}
+          aria-label="Bandeja de dados 3D"
+        >
+          <DiceTray3D
+            previewDice={previewDice}
+            rollRequest={rollRequest}
+            onRollSettled={handleRollSettled}
+            canSwipeRoll={canRollNow}
+            onSwipeRoll={(imp) => handleTriggerRoll(imp)}
+            impactFlash={impactFlash}
+          />
+        </section>
+
+        {/* LIVE 1-LINE INK CHRONICLE BAR */}
+        <button
+          type="button"
+          className="chronicle-ticker"
+          onClick={() => setShowLogModal(true)}
+        >
+          <span className="ticker-dot">✒</span>
+          <span className="ticker-text">
+            {state.log[0]?.text ?? 'La crónica comienza...'}
+          </span>
+          <span className="ticker-more">Crónica ({state.log.length})</span>
+        </button>
+      </div>
+
+      {/* DEPTH MAP MODAL (4 FLOORS / 10 AREAS) */}
+      {showDepthModal && (
+        <div
+          className="ink-modal-backdrop"
+          onClick={() => setShowDepthModal(false)}
+        >
+          <div className="ink-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3>Profundidad de la Mazmorra</h3>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setShowDepthModal(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="depth-list">
+              {FLOORS.map((f) => (
+                <div
+                  key={f.floor}
+                  className={`depth-floor ${state.floor === f.floor ? 'is-current' : ''}`}
+                >
+                  <div className="depth-floor-name">
+                    <strong>
+                      Piso {f.floor}: {f.name}
+                    </strong>
+                    <span>{f.subtitle}</span>
+                  </div>
+                  <div className="depth-areas">
+                    {f.areas.map((a) => (
+                      <span
+                        key={a}
+                        className={[
+                          'depth-node',
+                          a < state.area ? 'is-done' : '',
+                          a === state.area ? 'is-now' : '',
+                          a === f.bossArea ? 'is-boss' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                      >
+                        {a === 10 ? '♦ 10' : a === f.bossArea ? `☠ ${a}` : a}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CHRONICLE LOG MODAL */}
+      {showLogModal && (
+        <div
+          className="ink-modal-backdrop"
+          onClick={() => setShowLogModal(false)}
+        >
+          <div className="ink-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3>Crónica de Tinta</h3>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setShowLogModal(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <ul className="chronicle-list">
+              {state.log.map((entry) => (
+                <li key={entry.id} className={`log-item tone-${entry.tone}`}>
+                  <span className="log-loc">
+                    P{entry.floor}·Á{entry.area}
+                  </span>
+                  <span>{entry.text}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default App;

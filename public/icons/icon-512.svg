@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="88" fill="#17130f"/>
+  <rect x="34" y="34" width="444" height="444" rx="64" fill="#f2e6ce" stroke="#1a1510" stroke-width="14"/>
+  <rect x="58" y="58" width="396" height="396" rx="44" fill="none" stroke="#1a1510" stroke-width="6" stroke-dasharray="16 12" opacity="0.45"/>
+  <g transform="translate(256, 256)">
+    <rect x="-124" y="-124" width="248" height="248" rx="34" fill="#faf1dd" stroke="#1a1510" stroke-width="14"/>
+    <circle cx="-58" cy="-64" r="22" fill="#9e1f1b" stroke="#c9932c" stroke-width="5"/>
+    <circle cx="58" cy="-64" r="22" fill="#9e1f1b" stroke="#c9932c" stroke-width="5"/>
+    <circle cx="-58" cy="0" r="22" fill="#9e1f1b" stroke="#c9932c" stroke-width="5"/>
+    <circle cx="58" cy="0" r="22" fill="#9e1f1b" stroke="#c9932c" stroke-width="5"/>
+    <circle cx="-58" cy="64" r="22" fill="#9e1f1b" stroke="#c9932c" stroke-width="5"/>
+    <circle cx="58" cy="64" r="22" fill="#9e1f1b" stroke="#c9932c" stroke-width="5"/>
+  </g>
+</svg>
