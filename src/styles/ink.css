@@ -395,6 +395,7 @@ body,
   height: 100%;
   overflow: hidden;
   position: relative;
+  z-index: 2;
 }
 
 .hud-header {
@@ -2820,5 +2821,276 @@ body,
   }
   100% {
     transform: scale(1);
+  }
+}
+
+/* ========================
+   BLOCK 4: FLOOR ATMOSPHERE, AFFLICTION CUES & DESCENT BANNER
+   ======================== */
+.app-frame {
+  transition: background-color 0.65s ease;
+}
+
+.app-frame.floor-theme-1 {
+  background-color: #efe5cc;
+  background-image:
+    radial-gradient(circle at 20% 10%, rgba(255, 252, 240, 0.55), transparent 54%),
+    radial-gradient(circle at 82% 88%, rgba(62, 102, 68, 0.16), transparent 60%),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(26, 21, 16, 0.018) 0px,
+      rgba(26, 21, 16, 0.018) 1px,
+      transparent 1px,
+      transparent 8px
+    );
+}
+
+.app-frame.floor-theme-2 {
+  background-color: #ebe0c8;
+  background-image:
+    radial-gradient(circle at 22% 10%, rgba(255, 249, 236, 0.48), transparent 52%),
+    radial-gradient(circle at 80% 90%, rgba(56, 62, 74, 0.17), transparent 62%),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(26, 21, 16, 0.022) 0px,
+      rgba(26, 21, 16, 0.022) 1px,
+      transparent 1px,
+      transparent 8px
+    );
+}
+
+.app-frame.floor-theme-3 {
+  background-color: #e9decb;
+  background-image:
+    radial-gradient(circle at 20% 10%, rgba(250, 244, 255, 0.42), transparent 52%),
+    radial-gradient(circle at 80% 88%, rgba(86, 52, 114, 0.18), transparent 62%),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(34, 20, 44, 0.024) 0px,
+      rgba(34, 20, 44, 0.024) 1px,
+      transparent 1px,
+      transparent 8px
+    );
+}
+
+.app-frame.floor-theme-4 {
+  background-color: #e6d6be;
+  background-image:
+    radial-gradient(circle at 50% 8%, rgba(255, 238, 216, 0.36), transparent 48%),
+    radial-gradient(circle at 80% 92%, rgba(158, 31, 27, 0.22), transparent 62%),
+    radial-gradient(circle at 15% 86%, rgba(120, 24, 18, 0.14), transparent 55%),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(48, 16, 12, 0.026) 0px,
+      rgba(48, 16, 12, 0.026) 1px,
+      transparent 1px,
+      transparent 8px
+    );
+}
+
+/* Ambient drifting motes */
+.atmosphere-motes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  overflow: hidden;
+}
+
+.atmos-mote {
+  position: absolute;
+  border-radius: 50%;
+  opacity: 0;
+}
+
+/* Floor 1: Cloacas — slow falling mossy droplets */
+.floor-motes-1 .atmos-mote {
+  top: -12px;
+  border-radius: 50% 50% 50% 50% / 35% 35% 65% 65%;
+  background: rgba(58, 108, 66, 0.32);
+  animation: moteFallSewers linear infinite;
+}
+
+/* Floor 2: Mazmorra — gentle floating parchment dust */
+.floor-motes-2 .atmos-mote {
+  bottom: 24%;
+  background: rgba(128, 106, 76, 0.34);
+  animation: moteDriftDust ease-in-out infinite;
+}
+
+/* Floor 3: Catacumbas — rising pale spectral wisps */
+.floor-motes-3 .atmos-mote {
+  bottom: 20%;
+  background: rgba(112, 74, 150, 0.32);
+  box-shadow: 0 0 6px rgba(122, 82, 168, 0.3);
+  animation: moteRiseWisp ease-in-out infinite;
+}
+
+/* Floor 4: Bastión Hundido — rising crimson/gold embers */
+.floor-motes-4 .atmos-mote {
+  bottom: 18%;
+  background: rgba(206, 54, 34, 0.56);
+  box-shadow: 0 0 7px rgba(236, 118, 38, 0.5);
+  animation: moteRiseEmber ease-out infinite;
+}
+
+/* Persistent affliction edge cues */
+.affliction-edge {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 32;
+}
+
+.affliction-edge.edge-poison {
+  box-shadow: inset 0 0 28px 4px rgba(43, 107, 60, 0.34);
+  animation: edgeBreathe 3.2s ease-in-out infinite;
+}
+
+.affliction-edge.edge-curse {
+  box-shadow: inset 0 0 32px 5px rgba(94, 46, 130, 0.36);
+  animation: edgeBreathe 2.8s 0.4s ease-in-out infinite;
+}
+
+.affliction-edge.edge-blind {
+  background: radial-gradient(
+    ellipse at center,
+    transparent 44%,
+    rgba(20, 16, 13, 0.42) 100%
+  );
+}
+
+/* Illuminated Floor/Area Descent Banner */
+.descent-plate {
+  position: absolute;
+  top: 94px;
+  left: 14px;
+  right: 14px;
+  z-index: 44;
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+  animation: descentPlateLife 1.35s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+}
+
+.descent-plate.is-new-floor {
+  animation-duration: 1.75s;
+}
+
+.descent-card {
+  width: 100%;
+  max-width: 340px;
+  padding: 10px 16px;
+  background: rgba(244, 232, 206, 0.96);
+  border: 2.4px solid var(--ink);
+  border-radius: 14px 5px 14px 6px / 6px 14px 5px 14px;
+  box-shadow: 3px 4px 0 var(--ink), 0 10px 28px rgba(15, 11, 8, 0.38);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+}
+
+.descent-plate.is-new-floor .descent-card {
+  border-color: var(--crimson);
+  box-shadow: 3px 4px 0 var(--crimson), 0 12px 32px rgba(15, 11, 8, 0.45);
+}
+
+.descent-kicker {
+  font-family: var(--font-note);
+  font-size: 0.76rem;
+  letter-spacing: 0.12em;
+  color: var(--crimson);
+  font-weight: 700;
+}
+
+.descent-title {
+  font-family: var(--font-display);
+  font-size: 1.12rem;
+  color: var(--ink);
+  letter-spacing: 0.04em;
+}
+
+.descent-rule {
+  width: 72%;
+  height: 2px;
+  margin: 2px 0;
+  background: linear-gradient(90deg, transparent, var(--ink), transparent);
+  transform-origin: center;
+  animation: descentRuleDraw 0.45s ease-out forwards;
+}
+
+.descent-sub {
+  font-family: var(--font-note);
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+
+@keyframes moteFallSewers {
+  0% { transform: translateY(0) translateX(0); opacity: 0; }
+  12% { opacity: 0.75; }
+  85% { opacity: 0.5; }
+  100% { transform: translateY(58dvh) translateX(8px); opacity: 0; }
+}
+
+@keyframes moteDriftDust {
+  0% { transform: translate(0, 0) scale(0.7); opacity: 0; }
+  25% { opacity: 0.7; }
+  50% { transform: translate(16px, -18dvh) scale(1.1); opacity: 0.55; }
+  85% { opacity: 0.4; }
+  100% { transform: translate(-10px, -38dvh) scale(0.6); opacity: 0; }
+}
+
+@keyframes moteRiseWisp {
+  0% { transform: translate(0, 0) scale(0.6); opacity: 0; }
+  20% { opacity: 0.75; }
+  60% { transform: translate(-14px, -24dvh) scale(1.25); opacity: 0.5; }
+  100% { transform: translate(12px, -48dvh) scale(0.5); opacity: 0; }
+}
+
+@keyframes moteRiseEmber {
+  0% { transform: translate(0, 0) scale(0.9); opacity: 0; }
+  15% { opacity: 0.95; }
+  55% { transform: translate(14px, -26dvh) scale(0.7); opacity: 0.75; }
+  100% { transform: translate(-8px, -54dvh) scale(0.25); opacity: 0; }
+}
+
+@keyframes edgeBreathe {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.95; }
+}
+
+@keyframes descentPlateLife {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.95);
+  }
+  16% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  78% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+
+@keyframes descentRuleDraw {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .atmos-mote,
+  .affliction-edge,
+  .corridor-h.is-available,
+  .corridor-v.is-available,
+  .hero-token-badge {
+    animation: none !important;
   }
 }

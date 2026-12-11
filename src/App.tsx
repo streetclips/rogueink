@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { soundEngine } from './audio/soundEngine';
 import {
+  AtmosphereLayer,
+  DescentBanner,
+  DescentBannerData,
+} from './components/AtmosphereLayer';
+import {
   CombatFxState,
   EnemyHitStyle,
   FloatingTextItem,
@@ -91,6 +96,7 @@ export const App: React.FC = () => {
   const [combatFx, setCombatFx] = useState<CombatFxState>(INITIAL_COMBAT_FX);
   const [shakeClass, setShakeClass] = useState<'' | 'shake-light' | 'shake-heavy'>('');
   const [hpChipFlash, setHpChipFlash] = useState<'' | 'flash-dmg' | 'flash-heal'>('');
+  const [descentBanner, setDescentBanner] = useState<DescentBannerData | null>(null);
   const rollIdCounter = useRef(1);
   const fxIdCounter = useRef(1);
   const stateRef = useRef<GameState | null>(state);
@@ -619,6 +625,25 @@ export const App: React.FC = () => {
     setMuted(next);
   };
 
+  const showDescentPlate = useCallback(
+    (floor: 1 | 2 | 3 | 4, area: number, isNewFloor: boolean) => {
+      const meta = floorForArea(area);
+      const key = fxIdCounter.current++;
+      setDescentBanner({
+        key,
+        floor,
+        area,
+        title: meta.name,
+        subtitle: meta.subtitle,
+        isNewFloor,
+      });
+      scheduleFx(() => {
+        setDescentBanner((curr) => (curr?.key === key ? null : curr));
+      }, isNewFloor ? 1750 : 1350);
+    },
+    [scheduleFx]
+  );
+
   const startNewRun = (heroId: HeroId) => {
     soundEngine.unlock();
     soundEngine.playStep();
@@ -627,7 +652,9 @@ export const App: React.FC = () => {
     setRollRequest(null);
     setIsRolling(false);
     setShowMageSpells(false);
-    setState(createInitialGame(heroId));
+    const fresh = createInitialGame(heroId);
+    setState(fresh);
+    showDescentPlate(fresh.floor, fresh.area, true);
   };
 
   const resumeSavedRun = () => {
@@ -875,7 +902,13 @@ export const App: React.FC = () => {
       onMap);
 
   return (
-    <div className="app-frame">
+    <div className={`app-frame floor-theme-${state.floor}`}>
+      {/* Floor ambient particles & persistent affliction edge cues */}
+      <AtmosphereLayer floor={state.floor} afflictions={state.afflictions} />
+
+      {/* Brief non-blocking Floor / Area descent banner */}
+      <DescentBanner data={descentBanner} />
+
       {/* Screen-level combat impact vignettes */}
       {combatFx.screenVignette && (
         <div
@@ -1024,7 +1057,13 @@ export const App: React.FC = () => {
               onAdvanceArea={() => {
                 soundEngine.playStep();
                 resetCombatFx();
-                setState((prev) => (prev ? advanceToNextArea(prev) : prev));
+                const prev = stateRef.current;
+                if (!prev) return;
+                const next = advanceToNextArea(prev);
+                setState(next);
+                if (next.screen === 'playing' && next.area !== prev.area) {
+                  showDescentPlate(next.floor, next.area, next.floor !== prev.floor);
+                }
               }}
             />
           ) : (
@@ -1287,6 +1326,7 @@ export const App: React.FC = () => {
             canSwipeRoll={canRollNow}
             onSwipeRoll={(imp) => handleTriggerRoll(imp)}
             impactFlash={impactFlash}
+            floor={state.floor}
             hintText={
               state.encounter?.kind === 'combat'
                 ? state.encounter.subPhase === 'awaiting_enemy_roll'

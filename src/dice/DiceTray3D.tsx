@@ -20,6 +20,8 @@ interface DiceTray3DProps {
   impactFlash?: 'crit' | 'miss' | null;
   /** Optional contextual prompt shown inside the tray when ready to roll */
   hintText?: string;
+  /** Current dungeon floor (1..4) to tint dynamic torchlight & tray atmosphere */
+  floor?: 1 | 2 | 3 | 4;
 }
 
 interface ActiveDieBody {
@@ -58,6 +60,16 @@ const DIE_SIZE = 1.15;
 const TRAY_W = 8.4;
 const TRAY_D = 5.6;
 
+const FLOOR_TRAY_THEMES: Record<
+  1 | 2 | 3 | 4,
+  { bg: string; torch: string; intensity: number }
+> = {
+  1: { bg: '#1a1c15', torch: '#d49a4c', intensity: 0.65 },
+  2: { bg: '#1c1814', torch: '#e08943', intensity: 0.72 },
+  3: { bg: '#1a1620', torch: '#9d76cf', intensity: 0.78 },
+  4: { bg: '#221412', torch: '#e04a2b', intensity: 0.88 },
+};
+
 export const DiceTray3D: React.FC<DiceTray3DProps> = ({
   previewDice,
   rollRequest,
@@ -66,10 +78,13 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
   canSwipeRoll,
   impactFlash,
   hintText,
+  floor = 1,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const onRollSettledRef = useRef(onRollSettled);
   onRollSettledRef.current = onRollSettled;
+  const floorRef = useRef<1 | 2 | 3 | 4>(floor);
+  floorRef.current = floor;
 
   const sceneRef = useRef<THREE.Scene | null>(null);
   const worldRef = useRef<CANNON.World | null>(null);
@@ -140,9 +155,11 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
     dirLight.shadow.bias = -0.001;
     scene.add(dirLight);
 
-    const rimLight = new THREE.PointLight('#d9884a', 0.45, 22);
-    rimLight.position.set(-4.5, 5, -3);
+    const rimLight = new THREE.PointLight('#d9884a', 0.68, 24);
+    rimLight.position.set(-4.5, 5.2, -2.8);
     scene.add(rimLight);
+    const targetTorchColor = new THREE.Color(FLOOR_TRAY_THEMES[floorRef.current].torch);
+    const targetBgColor = new THREE.Color(FLOOR_TRAY_THEMES[floorRef.current].bg);
 
     // Tray floor mesh
     const floorGeo = new THREE.PlaneGeometry(TRAY_W, TRAY_D);
@@ -256,6 +273,23 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
         const ang = d.body.angularVelocity.length();
         maxSpeed = Math.max(maxSpeed, lin, ang);
       }
+
+      // Dynamic flickering torchlight & smooth floor palette blend
+      const tSec = now * 0.001;
+      const theme = FLOOR_TRAY_THEMES[floorRef.current];
+      targetTorchColor.set(theme.torch);
+      targetBgColor.set(theme.bg);
+      rimLight.color.lerp(targetTorchColor, 0.04);
+      if (scene.background instanceof THREE.Color) {
+        scene.background.lerp(targetBgColor, 0.04);
+      }
+      const flicker =
+        Math.sin(tSec * 4.8) * 0.11 +
+        Math.sin(tSec * 11.3) * 0.055 +
+        Math.cos(tSec * 7.1) * 0.045;
+      rimLight.intensity = theme.intensity + flicker;
+      rimLight.position.x = -4.3 + Math.sin(tSec * 2.1) * 0.35;
+      rimLight.position.z = -2.7 + Math.cos(tSec * 1.7) * 0.3;
 
       // Camera micro-shake decay on Crit/Miss impacts
       if (shakeRef.current > 0.005) {
